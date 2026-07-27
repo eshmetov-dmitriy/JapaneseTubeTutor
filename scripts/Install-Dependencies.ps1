@@ -12,6 +12,8 @@ $downloadRoot = Join-Path $runtimeRoot 'downloads'
 $llamaTarget = Join-Path $runtimeRoot 'llama'
 $pythonTarget = Join-Path $runtimeRoot 'python'
 $modelsTarget = Join-Path $packageRoot 'models'
+$dictionaryTarget = Join-Path $packageRoot 'extension\dictionary'
+$dictionaryBuilder = Join-Path $PSScriptRoot 'build_jmdict.py'
 
 $modelName = 'qwen2.5-3b-instruct-q4_k_m.gguf'
 $modelPath = Join-Path $modelsTarget $modelName
@@ -115,6 +117,32 @@ try {
         throw 'Скачанный Python не прошёл проверку.'
     }
 
+    $dictionaryMeta = Join-Path $dictionaryTarget 'meta.json'
+    $dictionaryShardCount = if (Test-Path -LiteralPath $dictionaryTarget) {
+        @(Get-ChildItem -LiteralPath $dictionaryTarget -Filter 'dict-*.json' -File).Count
+    } else {
+        0
+    }
+    if (-not (Test-Path -LiteralPath $dictionaryMeta) -or $dictionaryShardCount -ne 64) {
+        Write-Step 'Сборка локального словаря JMdict'
+        $dictionaryArchive = Join-Path $downloadRoot 'JMdict.gz'
+        $dictionaryBuild = Join-Path $downloadRoot 'dictionary-new'
+        Download-File 'https://www.edrdg.org/pub/Nihongo/JMdict.gz' $dictionaryArchive 'JMdict'
+        if (Test-Path -LiteralPath $dictionaryBuild) {
+            Remove-Item -LiteralPath $dictionaryBuild -Recurse -Force
+        }
+        & (Join-Path $pythonTarget 'python.exe') $dictionaryBuilder --source $dictionaryArchive --output $dictionaryBuild
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $dictionaryBuild 'meta.json'))) {
+            throw 'Не удалось собрать локальный словарь JMdict.'
+        }
+        if (Test-Path -LiteralPath $dictionaryTarget) {
+            Remove-Item -LiteralPath $dictionaryTarget -Recurse -Force
+        }
+        Move-Item -LiteralPath $dictionaryBuild -Destination $dictionaryTarget
+    } else {
+        Write-Host 'Локальный словарь уже установлен — повторная сборка не требуется.' -ForegroundColor Green
+    }
+
     if (-not $SkipModel) {
         Write-Step 'Установка Qwen 2.5 3B Q4_K_M (примерно 2,1 ГБ)'
         $modelReady = $false
@@ -142,12 +170,13 @@ try {
         "llama.cpp: $($release.tag_name)",
         'Python: 3.12.10 Embedded x64',
         "Model: $modelName",
+        'Dictionary: JMdict (64 local shards)',
         "Installed: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
     )
     Set-Content -LiteralPath (Join-Path $runtimeRoot 'DEPENDENCIES.txt') -Value $installedInfo -Encoding utf8
 
     Remove-Item -LiteralPath $downloadRoot -Recurse -Force -ErrorAction SilentlyContinue
-    Write-Host "`nГотово. Теперь запустите «Запустить Japanese Tube Tutor.cmd»." -ForegroundColor Green
+    Write-Host "`nГотово. Теперь запустите scripts\run.cmd." -ForegroundColor Green
 } catch {
     Write-Host "`nОШИБКА: $($_.Exception.Message)" -ForegroundColor Red
     exit 1

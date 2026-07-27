@@ -19,7 +19,7 @@ try {
         throw "Не найден служебный Python для обновления словаря.`nТекущий словарь продолжает работать."
     }
     New-Item -ItemType Directory -Path $runtimePath -Force | Out-Null
-    & curl.exe -L --fail --retry 2 -o $archivePath 'http://ftp.edrdg.org/pub/Nihongo/JMdict.gz'
+    & curl.exe -L --fail --retry 2 -o $archivePath 'https://www.edrdg.org/pub/Nihongo/JMdict.gz'
     if ($LASTEXITCODE -ne 0) {
         throw 'Не удалось скачать обновление JMdict.'
     }
@@ -34,14 +34,18 @@ try {
     if (Test-Path -LiteralPath $backupDictionaryPath) {
         Remove-Item -LiteralPath $backupDictionaryPath -Recurse -Force
     }
-    Move-Item -LiteralPath $dictionaryPath -Destination $backupDictionaryPath
-    try {
+    if (Test-Path -LiteralPath $dictionaryPath) {
+        Move-Item -LiteralPath $dictionaryPath -Destination $backupDictionaryPath
+        try {
+            Move-Item -LiteralPath $newDictionaryPath -Destination $dictionaryPath
+        } catch {
+            Move-Item -LiteralPath $backupDictionaryPath -Destination $dictionaryPath
+            throw
+        }
+        Remove-Item -LiteralPath $backupDictionaryPath -Recurse -Force
+    } else {
         Move-Item -LiteralPath $newDictionaryPath -Destination $dictionaryPath
-    } catch {
-        Move-Item -LiteralPath $backupDictionaryPath -Destination $dictionaryPath
-        throw
     }
-    Remove-Item -LiteralPath $backupDictionaryPath -Recurse -Force
     Remove-Item -LiteralPath $archivePath -Force
     Show-Message 'Словарь JMdict успешно обновлён. Перезагрузите расширение на странице расширений браузера.'
 } catch {
