@@ -1,0 +1,451 @@
+:root {
+  --jtt-ink: #201a2b;
+  --jtt-muted: #756d80;
+  --jtt-violet: #6f46d9;
+  --jtt-violet-dark: #5632bb;
+  --jtt-lilac: #f2edff;
+  --jtt-mint: #36b68b;
+  --jtt-paper: #fffdf9;
+  --jtt-line: #e8e0ee;
+}
+
+.jtt-toggle,
+.jtt-panel,
+.jtt-panel * {
+  box-sizing: border-box;
+}
+
+.jtt-toggle {
+  position: fixed;
+  z-index: 2147483647;
+  top: 92px;
+  right: 14px;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 16px;
+  color: #fff;
+  background: linear-gradient(145deg, #8258ed, #5935bd);
+  box-shadow: 0 10px 28px rgba(42, 24, 76, 0.32);
+  font: 700 22px/1 "Segoe UI", "Yu Gothic UI", sans-serif;
+  cursor: pointer;
+  transition: transform 180ms ease, right 220ms ease, box-shadow 180ms ease;
+}
+
+.jtt-toggle:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 34px rgba(42, 24, 76, 0.4);
+}
+
+.jtt-toggle-shifted {
+  right: 404px;
+}
+
+.jtt-panel {
+  position: fixed;
+  z-index: 2147483646;
+  top: 68px;
+  right: 12px;
+  bottom: 18px;
+  width: 378px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--jtt-ink);
+  background:
+    radial-gradient(circle at 100% 0, rgba(130, 88, 237, 0.12), transparent 34%),
+    var(--jtt-paper);
+  border: 1px solid rgba(71, 49, 93, 0.14);
+  border-radius: 24px;
+  box-shadow: 0 24px 70px rgba(31, 20, 43, 0.28);
+  font: 14px/1.45 "Segoe UI", "Yu Gothic UI", "Noto Sans JP", sans-serif;
+  transform: translateX(calc(100% + 28px));
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 220ms ease, opacity 180ms ease;
+}
+
+.jtt-panel-open {
+  transform: translateX(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.jtt-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 20px 15px;
+}
+
+.jtt-eyebrow,
+.jtt-section-label,
+.jtt-select-wrap > span {
+  color: var(--jtt-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.jtt-title {
+  margin-top: 2px;
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+}
+
+.jtt-icon-button {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--jtt-line);
+  border-radius: 11px;
+  color: var(--jtt-ink);
+  background: rgba(255, 255, 255, 0.72);
+  font: 600 20px/1 "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.jtt-icon-button:hover {
+  color: var(--jtt-violet-dark);
+  border-color: #cfc0f2;
+  background: var(--jtt-lilac);
+}
+
+.jtt-toolbar {
+  display: flex;
+  align-items: flex-end;
+  gap: 9px;
+  padding: 0 20px 11px;
+}
+
+.jtt-select-wrap {
+  flex: 1;
+  display: grid;
+  gap: 5px;
+}
+
+.jtt-track-select {
+  width: 100%;
+  height: 38px;
+  padding: 0 34px 0 11px;
+  border: 1px solid var(--jtt-line);
+  border-radius: 11px;
+  color: var(--jtt-ink);
+  background: #fff;
+  font: 600 13px/1 "Segoe UI", "Yu Gothic UI", sans-serif;
+}
+
+.jtt-status-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 20px 13px;
+  color: var(--jtt-muted);
+  font-size: 12px;
+}
+
+.jtt-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d08c86;
+  box-shadow: 0 0 0 4px rgba(208, 140, 134, 0.12);
+}
+
+.jtt-dot-online {
+  background: var(--jtt-mint);
+  box-shadow: 0 0 0 4px rgba(54, 182, 139, 0.12);
+}
+
+.jtt-current-card,
+.jtt-answer-card,
+.jtt-dictionary-card {
+  margin: 0 14px 11px;
+  padding: 16px;
+  border-radius: 18px;
+}
+
+.jtt-current-card {
+  background: #241c31;
+  color: #fff;
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.jtt-current-card .jtt-section-label {
+  color: #bdb0cb;
+}
+
+.jtt-current-text {
+  min-height: 56px;
+  margin: 10px 0 12px;
+  color: #fff;
+  font: 600 22px/1.58 "Yu Gothic UI", "Noto Sans JP", "Segoe UI", sans-serif;
+}
+
+.jtt-word {
+  display: inline;
+  margin: 0;
+  padding: 2px 1px;
+  border: 0;
+  border-bottom: 2px solid rgba(176, 145, 255, 0.45);
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.jtt-word:hover,
+.jtt-word:focus-visible {
+  color: #fff;
+  background: rgba(139, 94, 239, 0.42);
+  outline: none;
+}
+
+.jtt-entity-word {
+  padding-inline: 4px;
+  border: 1px solid rgba(196, 173, 255, 0.52);
+  border-radius: 7px;
+  background: rgba(139, 94, 239, 0.16);
+}
+
+.jtt-explain-line {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 11px;
+  color: #f8f3ff;
+  background: rgba(255, 255, 255, 0.08);
+  font: 650 12px/1.2 "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.jtt-explain-line:hover:not(:disabled) {
+  background: rgba(130, 88, 237, 0.4);
+}
+
+.jtt-explain-line:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.jtt-answer-card {
+  color: #34254a;
+  background: var(--jtt-lilac);
+  border: 1px solid #e1d6ff;
+}
+
+.jtt-answer-error {
+  color: #6b504b;
+  background: #fff3ea;
+  border-color: #f2d6c5;
+}
+
+.jtt-dictionary-card {
+  max-height: 280px;
+  overflow: auto;
+  background: #f7f5f0;
+  border: 1px solid #e7e1d7;
+}
+
+.jtt-dictionary-entry + .jtt-dictionary-entry {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #e5ddd2;
+}
+
+.jtt-dictionary-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.jtt-dictionary-word {
+  color: #2c2137;
+  font: 750 18px/1.25 "Yu Gothic UI", "Noto Sans JP", "Segoe UI", sans-serif;
+}
+
+.jtt-dictionary-reading {
+  color: var(--jtt-violet-dark);
+  font: 650 13px/1.3 "Yu Gothic UI", "Segoe UI", sans-serif;
+}
+
+.jtt-pronunciation-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.jtt-romaji {
+  margin-right: auto;
+  color: #4f4658;
+  font: 650 12px/1.3 "Segoe UI", sans-serif;
+}
+
+.jtt-pronunciation-button,
+.jtt-translate-link {
+  padding: 5px 8px;
+  border: 1px solid #d8cdea;
+  border-radius: 9px;
+  color: var(--jtt-violet-dark);
+  background: #fff;
+  font: 700 10px/1 "Segoe UI", sans-serif;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.jtt-pronunciation-button:hover,
+.jtt-translate-link:hover,
+.jtt-pronunciation-speaking {
+  color: #fff;
+  background: var(--jtt-violet);
+  border-color: var(--jtt-violet);
+}
+
+.jtt-base-badge {
+  padding: 2px 6px;
+  border-radius: 99px;
+  color: #625873;
+  background: #e9e4f2;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.jtt-dictionary-parts,
+.jtt-english-note {
+  margin-top: 4px;
+  color: var(--jtt-muted);
+  font-size: 11px;
+}
+
+.jtt-meaning-list {
+  margin: 7px 0 0;
+  padding-left: 20px;
+}
+
+.jtt-meaning-list li + li {
+  margin-top: 4px;
+}
+
+.jtt-dictionary-source {
+  display: inline-block;
+  margin-top: 12px;
+  color: #776a82;
+  font-size: 10px;
+  text-decoration: underline;
+}
+
+.jtt-answer-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 9px;
+}
+
+.jtt-selected-word {
+  color: var(--jtt-violet-dark);
+  font-weight: 750;
+}
+
+.jtt-answer-text {
+  white-space: pre-wrap;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.jtt-loading {
+  color: var(--jtt-muted);
+  animation: jtt-pulse 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes jtt-pulse {
+  to { opacity: 0.48; }
+}
+
+.jtt-nearby-section {
+  min-height: 0;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 3px 14px 0;
+}
+
+.jtt-nearby-section > .jtt-section-label {
+  margin: 0 6px 7px;
+}
+
+.jtt-nearby {
+  min-height: 0;
+  overflow: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: #cfc5d5 transparent;
+}
+
+.jtt-cue-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 42px 1fr;
+  gap: 7px;
+  padding: 9px 8px;
+  border: 0;
+  border-radius: 11px;
+  color: var(--jtt-ink);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.jtt-cue-row:hover {
+  background: #f5f0f7;
+}
+
+.jtt-cue-active {
+  background: #eee6ff;
+}
+
+.jtt-cue-active:hover {
+  background: #e9deff;
+}
+
+.jtt-cue-time {
+  padding-top: 2px;
+  color: var(--jtt-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.jtt-cue-text {
+  color: inherit;
+  font: 550 14px/1.45 "Yu Gothic UI", "Noto Sans JP", "Segoe UI", sans-serif;
+}
+
+.jtt-footer {
+  padding: 11px 20px 14px;
+  color: #8a8192;
+  font-size: 11px;
+  text-align: center;
+}
+
+@media (max-width: 720px) {
+  .jtt-panel {
+    top: 58px;
+    right: 7px;
+    bottom: 7px;
+    width: min(378px, calc(100vw - 14px));
+  }
+
+  .jtt-toggle-shifted {
+    right: 18px;
+    top: 66px;
+  }
+}

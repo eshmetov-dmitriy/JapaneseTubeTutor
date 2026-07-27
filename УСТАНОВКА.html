@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Установка Japanese Tube Tutor</title>
+  <style>
+    :root { color-scheme: light; --ink:#211a2c; --muted:#746d7d; --violet:#6741d9; --paper:#fffdf9; }
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--ink); background:linear-gradient(145deg,#f1ebff,#fbf8f2 48%,#eaf8f3); font:16px/1.55 "Segoe UI",sans-serif; }
+    main { width:min(760px,calc(100% - 32px)); margin:44px auto; padding:40px; background:rgba(255,253,249,.94); border:1px solid rgba(60,40,80,.12); border-radius:28px; box-shadow:0 24px 70px rgba(44,28,62,.14); }
+    .mark { display:grid; place-items:center; width:58px; height:58px; color:white; background:linear-gradient(145deg,#835aed,#5834bb); border-radius:18px; font:700 27px "Yu Gothic UI",sans-serif; }
+    h1 { margin:18px 0 8px; font-size:34px; line-height:1.12; letter-spacing:-.04em; }
+    .lead { margin:0 0 28px; color:var(--muted); font-size:18px; }
+    ol { margin:0; padding:0; list-style:none; counter-reset:step; }
+    li { position:relative; margin:12px 0; padding:18px 18px 18px 62px; background:white; border:1px solid #e8e0eb; border-radius:17px; counter-increment:step; }
+    li::before { content:counter(step); position:absolute; left:18px; top:17px; display:grid; place-items:center; width:30px; height:30px; color:var(--violet); background:#f0eaff; border-radius:10px; font-weight:750; }
+    code { padding:2px 7px; background:#f0edf2; border-radius:7px; }
+    .note { margin-top:24px; padding:16px 18px; color:#554762; background:#f2edff; border-radius:15px; }
+    strong { font-weight:750; }
+  </style>
+</head>
+<body>
+<main>
+  <div class="mark">日</div>
+  <h1>Japanese Tube Tutor</h1>
+  <p class="lead">Одна короткая установка, затем приложение работает прямо на YouTube.</p>
+  <ol>
+    <li>Запустите <strong>«Установить зависимости.cmd»</strong> и дождитесь сообщения об успешной установке.</li>
+    <li>В Brave откройте <code>brave://extensions</code>. В Chrome — <code>chrome://extensions</code>, в Edge — <code>edge://extensions</code>.</li>
+    <li>Включите переключатель <strong>«Режим разработчика»</strong>.</li>
+    <li>Нажмите <strong>«Загрузить распакованное расширение»</strong> и выберите папку <strong>extension</strong>, лежащую рядом с этим файлом.</li>
+    <li>Дважды нажмите <strong>«Запустить Japanese Tube Tutor.cmd»</strong>. Откроется YouTube.</li>
+    <li>Выберите японское видео с субтитрами. Справа появится кнопка <strong>日</strong>; нажимайте на слова в текущей реплике.</li>
+  </ol>
+  <div class="note">Если YouTube уже был открыт во время установки, один раз обновите вкладку. После занятия запустите «Остановить Japanese Tube Tutor.cmd», чтобы освободить память.</div>
+</main>
+</body>
+</html>

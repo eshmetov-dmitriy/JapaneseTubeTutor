@@ -1,0 +1,12 @@
+/models/*
+!/models/.gitkeep
+/runtime/*
+!/runtime/.gitkeep
+*.gguf
+*.part
+*.zip
+*.log
+*.pid
+.DS_Store
+Thumbs.db
+
