@@ -10,7 +10,7 @@
 ## Установка на Linux (одной командой)
 
 ```sh
-git clone https://github.com/Fourpack61/JapaneseTubeTutor.git
+git clone https://github.com/eshmetov-dmitriy/JapaneseTubeTutor.git
 cd JapaneseTubeTutor
 ./scripts/install-linux.sh
 ```
