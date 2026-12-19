@@ -1,6 +1,7 @@
 """Apply the Japanese Tube Tutor adapter to the installed mpv-easy-translate bundle."""
 from pathlib import Path
 import argparse
+import re
 import shutil
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,18 +23,26 @@ def patch(text):
         if text.count(anchor) != 1:
             raise ValueError("The installed mpv-easy-translate version needs a new toggle adapter")
         text = text.replace(anchor, anchor + "\n" + toggle)
-    original = '      var lt = Te;'
-    adjusted = '      var lt = Te || (jttJapanese(mp.get_property("sub-text", "")) && mp.get_property_bool("user-data/jtt-romaji-enabled", true));'
-    if original in text:
-        if text.count(original) != 1:
-            raise ValueError("Ambiguous native subtitle visibility adapter")
-        text = text.replace(original, adjusted)
-    original = '    G && oe(qe || "");'
-    adjusted = '''    var text = qe || "";
-    var visible = It.current || (jttJapanese(text) && mp.get_property_bool("user-data/jtt-romaji-enabled", true));
-    V(visible); oe(text); vi("sub-visibility", !visible);'''
-    if original in text:
-        text = text.replace(original, adjusted)
+    # Japanese lines are drawn by japanese-tube-tutor.js (one text run, furigana, word card);
+    # the plugin keeps other languages and keeps mpv's own rendering of Japanese hidden.
+    toggle_visibility = ('''      var jttLine = jttJapanese(mp.get_property("sub-text", ""));
+      var lt = Te && !jttLine;
+      V(lt), oe(Q.current || ""), vi("sub-visibility", !lt && !jttLine);''')
+    text, count = re.subn(r"      var (?:jttLine = jttJapanese\(mp\.get_property\(\"sub-text\", \"\"\)\);\n      var )?lt = Te[^\n]*;\n      V\(lt\), oe\(Q\.current \|\| \"\"\), vi\(\"sub-visibility\", [^\n]*\);",
+                          lambda _: toggle_visibility, text)
+    if count != 1:
+        raise ValueError("Missing interactive toggle visibility adapter")
+    update_visibility = ('''    var text = qe || "";
+    var jttLine = jttJapanese(text);
+    var visible = It.current && !jttLine;
+    V(visible); oe(text); vi("sub-visibility", !visible && !jttLine);''')
+    if '    G && oe(qe || "");' in text:
+        text = text.replace('    G && oe(qe || "");', update_visibility)
+    else:
+        text, count = re.subn(r"    var text = qe \|\| \"\";\n(?:    var jttLine = jttJapanese\(text\);\n)?    var visible = [^\n]*;\n    V\(visible\); oe\(text\); vi\(\"sub-visibility\", [^\n]*\);",
+                              lambda _: update_visibility, text)
+        if count != 1:
+            raise ValueError("Missing subtitle update visibility adapter")
     anchor = '    }), wn("toggle-interactive-translate", function () {'
     if 'wn("jtt-sync-subtitles"' not in text:
         if text.count(anchor) != 1:

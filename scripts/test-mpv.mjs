@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const properties = { 'sub-text': '', 'sub-visibility': true, path: '/tmp/lesson.mkv', 'media-title': 'Lesson', 'time-pos': 12 };
+const overlays = [];
+const properties = { 'osd-dimensions': { w: 1280, h: 720 }, 'sub-font-size': 40, 'sub-text': '', 'sub-visibility': true, path: '/tmp/lesson.mkv', 'media-title': 'Lesson', 'time-pos': 12 };
 const observers = {}, messages = {}, events = {}, pending = [], osd = [];
 const files = {};
 const mp = {
@@ -14,7 +15,16 @@ const mp = {
     join_path(a, b) { return b.startsWith('/') ? b : a + '/' + b; }
   },
   command_native(args) { return args[0] === 'expand-path' ? args[1].replace('~~state', '/state').replace('~', '/home/test') : undefined; },
-  create_osd_overlay() { return { update() {}, remove() {} }; },
+  // libass stand-in: every character is 20 px wide, ink from y=10 to y=50.
+  create_osd_overlay() {
+    const overlay = { update() {
+      overlays.push(overlay);
+      if (!overlay.compute_bounds) return undefined;
+      const text = overlay.data.replace(/\{[^}]*\}/g, '');
+      return { x0: 0, x1: text.length * 20, y0: 10, y1: 50 };
+    }, remove() {} };
+    return overlay;
+  },
   get_property(name, fallback) { return properties[name] ?? fallback; },
   get_property_native(name, fallback) { return properties[name] ?? fallback; },
   get_property_bool(name, fallback) { return properties[name] ?? fallback; },
@@ -41,13 +51,28 @@ assert.equal(pending.length, 1);
 const old = pending.pop();
 subtitle('寿司');
 const current = pending.pop();
-current.callback(true, { status: 0, stdout: JSON.stringify({ ok: true, text: '寿司', reading: 'すし', romaji: 'sushi' }) });
+current.callback(true, { status: 0, stdout: JSON.stringify({ ok: true, text: '寿司', reading: 'すし', romaji: 'sushi',
+  lines: [{ text: '寿司', tokens: [{ surface: '寿司', reading: 'すし', word: true, pos: '名詞', lemma: '寿司' }] }] }) });
 old.callback(true, { status: 0, stdout: JSON.stringify({ ok: true, text: '日本語', reading: 'にほんご' }) });
 assert.equal(properties['user-data/jtt-reading'].text, '寿司');
 messages['jtt-save-word']();
 assert.equal(pending.length, 0);
-observers['user-data/jtt-hover']('', { word: '寿司', context: '寿司', meaning: 'sushi' });
-properties['sub-start'] = 10; properties['sub-end'] = 13; properties['sub-delay'] = 0.5;
+// New renderer: one text run for the line, furigana centred over the kanji, hover via mouse-pos.
+observers['user-data/jtt-interactive']('', true);
+while (timers.length) timers.shift()();
+const drawn = overlays.filter((overlay) => !overlay.compute_bounds).at(-1).data;
+assert.match(drawn, /\\fnNoto Sans CJK JP Medium\\fs40[^}]*\}寿司/);
+assert.match(drawn, /\\an7\\pos\(620,\d+\)[^}]*\}すし/, 'furigana centred over the 40 px wide word');
+properties.pause = false;
+observers['mouse-pos']('', { x: 630, y: 660, hover: true });
+assert.equal(properties.pause, true, 'hovering a word pauses');
+const lookup = pending.pop();
+assert.match(lookup.command.args.at(-1), /\/lookup$/);
+lookup.callback(true, { status: 0, stdout: JSON.stringify({ ok: true, lemma: '寿司', reading: 'すし', meanings: ['sushi'] }) });
+while (timers.length) timers.shift()();
+assert.match(overlays.at(-1).data, /Dictionary: sushi/);
+pending.length = 0;
+properties['sub-start'] = 10; properties['sub-end'] = 13; properties['sub-delay'] = 0.5; properties['time-pos'] = 12;
 messages['jtt-save-word']();
 const mkdir = pending.pop();
 assert.deepEqual(JSON.parse(JSON.stringify(mkdir.command.args)), ['mkdir', '-p', '/home/test/Documents/JapaneseTubeTutor-Anki/media']);
@@ -99,4 +124,4 @@ subtitle('');
 assert.deepEqual(JSON.parse(JSON.stringify(properties['user-data/jtt-reading'])), {});
 messages['jtt-save-word']();
 assert.equal(pending.length, 0);
-console.log('PASS: Anki save with audio clip + picture; auto-pause once per line; replay respects sub-delay; hover pause/resume; translation source Qwen/track/off; settings saved; kanji-only readings; stale subtitle replies ignored; native shared properties; selected-word save with source/time; selection cleared between subtitles.');
+console.log('PASS: single-run line rendering with centred furigana; hover via mouse-pos pauses and shows the dictionary card; Anki save with audio clip + picture; auto-pause once per line; replay respects sub-delay; hover pause/resume; translation source Qwen/track/off; settings saved; kanji-only readings; stale subtitle replies ignored; native shared properties; selected-word save with source/time; selection cleared between subtitles.');
