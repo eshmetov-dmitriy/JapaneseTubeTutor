@@ -159,8 +159,59 @@ assert.match(lastView(), /Sushi/, 'Alt+Shift+V shows it under every line');
 assert.equal(JSON.parse(files['/state/japanese-tube-tutor.json']).translationAlways, true);
 messages['jtt-toggle-translation-always']();
 pending.length = 0;
+// 0.12: Ctrl+↓ just after a line ended replays that line, not the one that has just appeared.
+properties['sub-start'] = 10; properties['sub-end'] = 13; properties['sub-delay'] = 0.5; properties['time-pos'] = 12;
+subtitle('寿司は？'); pending.length = 0;
+properties['sub-start'] = 13.6; properties['sub-end'] = 16; properties['time-pos'] = 14.3;
+subtitle('寿司だ'); pending.length = 0;
+messages['jtt-replay-line']();
+assert.deepEqual(commands.at(-1), ['seek', '10.5', 'absolute+exact'], 'previous line ended 0.8 s ago');
+properties['time-pos'] = 15.2;
+messages['jtt-replay-line']();
+assert.deepEqual(commands.at(-1), ['seek', '14.1', 'absolute+exact'], 'later: the line on screen');
+delete properties['sub-start']; delete properties['sub-end']; properties['time-pos'] = 17;
+subtitle(''); pending.length = 0;
+messages['jtt-replay-line']();
+assert.deepEqual(commands.at(-1), ['seek', '14.1', 'absolute+exact'], 'between lines: the last line heard');
+// Story context: the Japanese file and an English reference track go to the bridge; the line is
+// translated with what was said before it and the English line of the same moment.
+properties['working-directory'] = '/tmp';
+properties['track-list'] = [{ id: 1, type: 'sub', lang: 'jpn', external: true, 'external-filename': 'lesson.ja.srt', codec: 'subrip' },
+  { id: 2, type: 'sub', lang: 'rus', 'ff-index': 2, codec: 'ass' }, { id: 3, type: 'sub', lang: 'eng', 'ff-index': 3, codec: 'ass', title: 'Official' },
+  { id: 4, type: 'sub', lang: 'eng', 'ff-index': 4, codec: 'hdmv_pgs_subtitle' }];
+properties.sid = 1;
+observers.sid('', 1);
+while (timers.length) timers.shift()();
+const open = pending.pop();
+assert.match(open.command.args.at(-1), /\/context\/open$/);
+assert.deepEqual(JSON.parse(open.command.stdin_data), { path: '/tmp/lesson.ja.srt', track: -1, referencePath: '/tmp/lesson.mkv',
+  referenceTrack: 3, referenceName: 'ENG Official' });
+open.callback(true, { status: 0, stdout: JSON.stringify({ ok: true, key: 'k1' }) });
+properties['sub-start'] = 20; properties['sub-end'] = 22; properties['time-pos'] = 20.5;
+subtitle('寿司');
+const at = pending.find((item) => /\/context\/at$/.test(item.command.args.at(-1)));
+assert.deepEqual(JSON.parse(at.command.stdin_data), { key: 'k1', time: 20, line: '寿司', delay: 0.5 });
+at.callback(true, { status: 0, stdout: JSON.stringify({ ok: true, summary: 'Jolyne is in prison.', previous: ['雨だ…'],
+  names: [{ ja: '徐倫', reading: 'じょりん', en: 'Jolyne', kind: 'character' }], reference: 'Sushi!', referenceName: 'ENG Official',
+  analysed: 600, duration: 1400, complete: false }) });
+pending.length = 0;
+messages['jtt-toggle-line-translation']();
+while (timers.length) timers.shift()();
+pending.shift().callback(true, { status: 0 }); // systemctl start
+const withStory = JSON.parse(pending.shift().command.stdin_data);
+assert.equal(withStory.id_slot, 0, 'interactive requests never wait for the background analysis');
+assert.match(withStory.messages[0].content, /reference_translation/);
+assert.deepEqual(JSON.parse(withStory.messages[1].content), { dialogue: '寿司', story_so_far: 'Jolyne is in prison.',
+  names: ['徐倫【じょりん】 = Jolyne (character)'], previous_lines: ['雨だ…'], reference_translation: 'Sushi!' });
+pending.length = 0;
+messages['jtt-help']();
+const fresh = pending.find((item) => /\/context\/at$/.test(item.command.args.at(-1)));
+assert.ok(fresh, 'the help panel asks for fresh analysis progress');
+fresh.callback(true, { status: 0, stdout: JSON.stringify({ ok: true, analysed: 600, duration: 1400, complete: false, referenceName: 'ENG Official' }) });
+assert.match(overlays.at(-1).data, /разобрано 10 из 23 мин · сверка: ENG Official/);
+pending.length = 0;
 subtitle('');
 assert.deepEqual(JSON.parse(JSON.stringify(properties['user-data/jtt-reading'])), {});
 messages['jtt-save-word']();
 assert.equal(pending.length, 0);
-console.log('PASS: single-run line rendering with centred furigana; hover via mouse-pos pauses and shows the dictionary card; Anki save with audio clip + picture; auto-pause once per line; replay respects sub-delay; hover pause/resume; translation source Qwen/track/off; line translation only on 訳 click / Ctrl+↑ for that line, Alt+Shift+V for every line; settings saved; kanji-only readings; stale subtitle replies ignored; native shared properties; selected-word save with source/time; selection cleared between subtitles.');
+console.log('PASS: single-run line rendering with centred furigana; hover via mouse-pos pauses and shows the dictionary card; Anki save with audio clip + picture; auto-pause once per line; replay respects sub-delay; hover pause/resume; translation source Qwen/track/off; line translation only on 訳 click / Ctrl+↑ for that line, Alt+Shift+V for every line; Ctrl+↓ replays the line that ended up to 1 s ago; story context (summary, names, previous lines, English reference line) sent with Qwen requests on slot 0; settings saved; kanji-only readings; stale subtitle replies ignored; native shared properties; selected-word save with source/time; selection cleared between subtitles.');

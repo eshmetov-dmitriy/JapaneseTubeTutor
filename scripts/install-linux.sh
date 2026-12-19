@@ -156,7 +156,7 @@ Description=Japanese Tube Tutor - Qwen3.5 4B local server
 [Service]
 Type=simple
 WorkingDirectory=$LLAMA_DIR
-ExecStart=$LLAMA_DIR/llama-server -m $MODEL_FILE --alias qwen-local --host 127.0.0.1 --port 18137 --ctx-size 4096 --parallel 1 --threads $(( $(nproc) > 8 ? 8 : $(nproc) )) --batch-size 512 --ubatch-size 128 --cache-ram 0 --gpu-layers $GPU_LAYERS --flash-attn on --jinja --chat-template-kwargs '{"enable_thinking":false}' --reasoning off --api-key $API_KEY --no-ui --offline
+ExecStart=$LLAMA_DIR/llama-server -m $MODEL_FILE --alias qwen-local --host 127.0.0.1 --port 18137 --ctx-size 12288 --parallel 2 --threads $(( $(nproc) > 8 ? 8 : $(nproc) )) --batch-size 512 --ubatch-size 128 --cache-ram 0 --gpu-layers $GPU_LAYERS --flash-attn on --jinja --chat-template-kwargs '{"enable_thinking":false}' --reasoning off --api-key $API_KEY --no-ui --offline
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=20

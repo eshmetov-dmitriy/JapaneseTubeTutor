@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from jtt_context import StoryContext
 from janome.tokenizer import Tokenizer
 from pykakasi import kakasi
 
@@ -219,7 +220,23 @@ def string(payload, key, limit):
     return value[:limit].replace("\x00", "")
 
 
-def make_handler(reader, vocabulary):
+def media_path(payload, key):
+    path = string(payload, key, 4096)
+    if not path:
+        return ""
+    if not os.path.isabs(path) or not os.path.isfile(path):
+        raise ValueError(key + " must be an existing local file")
+    return path
+
+
+def number(payload, key, default=0.0):
+    value = payload.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(key + " must be a number")
+    return float(value)
+
+
+def make_handler(reader, vocabulary, stories):
     class Handler(BaseHTTPRequestHandler):
         def reply(self, status, data):
             raw = json.dumps(data, ensure_ascii=False, allow_nan=False).encode()
@@ -238,7 +255,7 @@ def make_handler(reader, vocabulary):
             if not self.authorized():
                 return self.reply(403, {"ok": False, "error": "Forbidden"})
             if self.path == "/health":
-                return self.reply(200, {"ok": True, "service": "Japanese Tube Tutor readings", "version": "0.9.0"})
+                return self.reply(200, {"ok": True, "service": "Japanese Tube Tutor readings", "version": "0.11.0"})
             self.reply(404, {"ok": False, "error": "Not found"})
 
         def do_POST(self):
@@ -257,6 +274,17 @@ def make_handler(reader, vocabulary):
                     return self.reply(200, {"ok": True, **reader.lookup(string(data, "word", 250), string(data, "context", 4000), "ru" if data.get("targetLanguage") == "ru" else "en")})
                 if self.path == "/vocabulary":
                     return self.reply(200, vocabulary.save(data))
+                if self.path == "/context/open":
+                    # The whole subtitle file of a video, analysed for spoiler-free context (jtt_context.py).
+                    path = media_path(data, "path")
+                    if not path:
+                        raise ValueError("path is required")
+                    key = stories.open(path, int(number(data, "track", -1)), media_path(data, "referencePath"),
+                                       int(number(data, "referenceTrack", -1)), string(data, "referenceName", 200))
+                    return self.reply(200, {"ok": True, "key": key})
+                if self.path == "/context/at":
+                    return self.reply(200, stories.at(string(data, "key", 64), number(data, "time"),
+                                                      string(data, "line", 4000), number(data, "delay", 0.0)))
                 return self.reply(404, {"ok": False, "error": "Not found"})
             except (ValueError, TypeError, json.JSONDecodeError) as error:
                 self.reply(400, {"ok": False, "error": str(error)})
@@ -271,6 +299,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=18138)
     parser.add_argument("--vocabulary-dir", default=str(Path.home() / "Documents" / "JapaneseTubeTutor-Anki"))
+    parser.add_argument("--context-dir", default=str(Path.home() / ".cache" / "japanese-tube-tutor" / "context"))
     args = parser.parse_args()
     reader = Reader()
-    ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(reader, Vocabulary(args.vocabulary_dir, reader))).serve_forever()
+    # Slot 1 of llama-server is for the background analysis; interactive requests use slot 0.
+    stories = StoryContext(args.context_dir, slot=1, reading=lambda text: reader.kana(text)[0])
+    ThreadingHTTPServer(("127.0.0.1", args.port),
+                        make_handler(reader, Vocabulary(args.vocabulary_dir, reader), stories)).serve_forever()

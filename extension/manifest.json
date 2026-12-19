@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Japanese Tube Tutor",
   "description": "Интерактивные японские субтитры и локальные объяснения Qwen прямо на YouTube.",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "permissions": ["storage"],
   "host_permissions": [
     "https://www.youtube.com/*",

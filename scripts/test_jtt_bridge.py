@@ -10,6 +10,7 @@ from urllib.request import Request, urlopen
 from http.server import ThreadingHTTPServer
 
 from jtt_bridge import Reader, Vocabulary, TOKEN, make_handler
+from jtt_context import StoryContext
 
 
 class BridgeTests(unittest.TestCase):
@@ -68,7 +69,7 @@ class BridgeTests(unittest.TestCase):
 
     def test_http_auth_origin_and_shared_collection(self):
         with tempfile.TemporaryDirectory() as directory:
-            server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.reader, Vocabulary(directory, self.reader)))
+            server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.reader, Vocabulary(directory, self.reader), StoryContext(directory + "/context")))
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             endpoint = "http://127.0.0.1:" + str(server.server_port)

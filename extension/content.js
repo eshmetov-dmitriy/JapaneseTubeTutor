@@ -1417,8 +1417,12 @@
 
   function replayCue() {
     const video = document.querySelector("video");
-    const cue = state.cues[state.activeIndex];
+    let cue = state.cues[state.activeIndex];
     if (!video || !cue) return;
+    // Pressed right after a line ended (up to a second): that line is meant, not the one just starting.
+    const previous = state.cues[state.activeIndex - 1];
+    const now = video.currentTime * 1000;
+    if (previous && now - cue.startMs < 1000 && now - previous.endMs <= 1000) cue = previous;
     state.autoPausedIndex = -1;
     video.currentTime = cue.startMs / 1000 + 0.02;
     video.play().catch(() => {});
