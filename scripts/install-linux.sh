@@ -110,7 +110,8 @@ fi
 bold "4/8 llama.cpp server"
 VARIANT="vulkan-x64"
 has_vulkan() {
-    { ldconfig -p 2>/dev/null || /sbin/ldconfig -p 2>/dev/null; } | grep -q 'libvulkan.so.1' && return 0
+    # No "grep -q": with pipefail an early exit would kill ldconfig with SIGPIPE.
+    { ldconfig -p 2>/dev/null || /sbin/ldconfig -p 2>/dev/null || true; } | grep 'libvulkan.so.1' >/dev/null && return 0
     ls /usr/lib*/libvulkan.so.1 /usr/lib/*-linux-gnu/libvulkan.so.1 >/dev/null 2>&1
 }
 if [ "$USE_CPU" = 1 ] || ! has_vulkan; then
@@ -179,6 +180,7 @@ EOF
 if systemctl --user daemon-reload 2>/dev/null; then
     systemctl --user enable --now japanese-tube-tutor-bridge.service >/dev/null 2>&1 || true
     systemctl --user restart japanese-tube-tutor-bridge.service || true
+    systemctl --user try-restart japanese-tube-tutor.service || true  # pick up a new build if Qwen is running
     note "readings service: $(systemctl --user is-active japanese-tube-tutor-bridge.service || true) (starts at login, no GPU)"
     note "Qwen starts on demand (application menu, or automatically from mpv)"
 else
