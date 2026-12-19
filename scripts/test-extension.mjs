@@ -93,7 +93,12 @@ try {
   await page.locator('.jtt-toggle').click();
   await page.waitForFunction(() => document.querySelectorAll('.jtt-cue-row').length === 240);
   await page.waitForFunction(() => document.querySelector('.jtt-ov-line ruby rt')?.textContent === 'にほんご');
+  // 0.10: the translation stays hidden until the 訳 button at the end of the line is clicked.
+  assert.equal(await page.locator('.jtt-ov-translation').isHidden(), true);
+  assert.equal(await page.evaluate(() => window.testRequests.some(request => request.type === 'jtt:translate')), false);
+  await page.locator('.jtt-ov-reveal').click();
   await page.waitForFunction(() => document.querySelector('.jtt-ov-translation')?.textContent === 'Japanese subtitles');
+  assert.ok(await page.locator('.jtt-ov-reveal').evaluate(node => node.classList.contains('jtt-ov-reveal-on')));
   assert.ok(await page.evaluate(() => document.body.classList.contains('jtt-hide-native')));
   await page.locator('.jtt-ov-word').first().hover();
   await page.waitForFunction(() => document.querySelector('.jtt-ov-card-meanings li')?.textContent === 'Japanese (language)');
@@ -116,9 +121,19 @@ try {
   await page.keyboard.press('=');
   assert.equal(await page.evaluate(() => window.savedSettings.fontScale), 1.1);
   await page.keyboard.press('-');
-  await page.keyboard.press('e');
+  // After 'a' we are on the first line again: a new line starts with the translation hidden.
   assert.equal(await page.locator('.jtt-ov-translation').isHidden(), true);
   await page.keyboard.press('e');
+  await page.waitForFunction(() => document.querySelector('.jtt-ov-translation')?.textContent === 'Japanese subtitles');
+  await page.keyboard.press('e');
+  assert.equal(await page.locator('.jtt-ov-translation').isHidden(), true);
+  await page.keyboard.press('Shift+E');
+  assert.equal(await page.evaluate(() => window.savedSettings.alwaysTranslation), true);
+  await page.keyboard.press('d');
+  await page.waitForFunction(() => document.querySelector('.jtt-ov-translation')?.textContent === 'Japanese subtitles');
+  await page.keyboard.press('Shift+E');
+  assert.equal(await page.locator('.jtt-ov-translation').isHidden(), true);
+  await page.keyboard.press('a');
   await page.locator('.jtt-search').focus();
   await page.keyboard.press('d');
   assert.equal(await page.locator('.jtt-search').inputValue(), 'd');
@@ -194,7 +209,7 @@ try {
   await page.locator('.jtt-body').evaluate(node => { node.scrollTop = 0; });
   await page.screenshot({ path: screenshot });
   assert.deepEqual(errors, []);
-  console.log('PASS: on-video subtitles with furigana, hover card, Anki from the card, translation line, A/D/Q/E/=/- shortcuts (not while typing); hiragana furigana above kanji; furigana preference; Anki save with context/time/meaning; EN/RU prompts and offline fallback; 240-cue transcript; manual scroll; search/seek; previous/next/repeat; language persistence; long-answer scroll; stale-response protection; narrow viewport.');
+  console.log('PASS: on-video subtitles with furigana, hover card, Anki from the card, translation only on 訳 / E for that line and Shift+E for every line, A/D/Q/=/- shortcuts (not while typing); hiragana furigana above kanji; furigana preference; Anki save with context/time/meaning; EN/RU prompts and offline fallback; 240-cue transcript; manual scroll; search/seek; previous/next/repeat; language persistence; long-answer scroll; stale-response protection; narrow viewport.');
   console.log('Screenshot:', screenshot);
 } finally {
   await browser.close();

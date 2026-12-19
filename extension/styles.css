@@ -413,6 +413,27 @@
   user-select: text;
 }
 .jtt-ov-translation[hidden] { display: none; }
+.jtt-ov-translation-loading { color: #a8a8b4; font-style: italic; }
+
+/* 訳: translation of this line on demand */
+.jtt-ov-reveal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 0.4em;
+  padding: 0.12em 0.36em;
+  vertical-align: 0.25em;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 0.35em;
+  color: rgba(220, 220, 230, 0.7);
+  background: rgba(20, 21, 28, 0.55);
+  font: 600 calc(var(--jtt-ov-size) * 0.48) / 1 var(--jtt-ui);
+  text-shadow: none;
+  cursor: pointer;
+  transition: background 100ms ease, color 100ms ease, border-color 100ms ease;
+}
+.jtt-ov-reveal:hover { color: #fff; background: rgba(59, 74, 102, 0.9); border-color: rgba(255, 255, 255, 0.3); }
+.jtt-ov-reveal-on { color: #111; background: var(--jtt-accent); border-color: transparent; }
 
 .jtt-ov-card {
   width: min(34em, 92vw);

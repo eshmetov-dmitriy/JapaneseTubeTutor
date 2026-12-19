@@ -30,7 +30,10 @@
     savePayload: null,
     // On-video subtitles (0.9.0)
     overlay: true,
-    showTranslation: true,
+    // The line translation is hidden until the 訳 button / E asks for it (that line only);
+    // alwaysTranslation (Shift+E) shows it under every line.
+    alwaysTranslation: false,
+    revealedLine: "",
     hoverPause: true,
     autoPause: false,
     fontScale: 1,
@@ -152,7 +155,7 @@
   window.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && state.panelOpen) setPanelOpen(false);
   });
-  chrome.storage.local.get({ targetLanguage: "en", showRomaji: true, overlay: true, showTranslation: true,
+  chrome.storage.local.get({ targetLanguage: "en", showRomaji: true, overlay: true, alwaysTranslation: false,
     hoverPause: true, autoPause: false, fontScale: 1, panelOpen: false }, (settings) => {
     if (chrome.runtime.lastError) return;
     state.targetLanguage = settings.targetLanguage === "ru" ? "ru" : "en";
@@ -160,7 +163,7 @@
     state.showRomaji = settings.showRomaji !== false;
     ui.romajiToggle.checked = state.showRomaji;
     state.overlay = settings.overlay !== false;
-    state.showTranslation = settings.showTranslation !== false;
+    state.alwaysTranslation = settings.alwaysTranslation === true;
     state.hoverPause = settings.hoverPause !== false;
     state.autoPause = settings.autoPause === true;
     state.fontScale = Math.min(1.8, Math.max(0.6, Number(settings.fontScale) || 1));
@@ -211,7 +214,7 @@
       <div class="jtt-settings">
         <label class="jtt-switch"><input type="checkbox" class="jtt-overlay-toggle" checked><span>Субтитры на видео</span><kbd>H</kbd></label>
         <label class="jtt-switch"><input type="checkbox" class="jtt-romaji-toggle" checked><span>Фуригана над кандзи</span><kbd>R</kbd></label>
-        <label class="jtt-switch"><input type="checkbox" class="jtt-translation-toggle" checked><span>Перевод под репликой</span><kbd>E</kbd></label>
+        <label class="jtt-switch"><input type="checkbox" class="jtt-translation-toggle"><span>Перевод под каждой репликой</span><kbd>⇧E</kbd></label>
         <label class="jtt-switch"><input type="checkbox" class="jtt-hover-pause-toggle" checked><span>Пауза при наведении</span></label>
         <label class="jtt-switch"><input type="checkbox" class="jtt-auto-pause-toggle"><span>Пауза после каждой реплики</span><kbd>Q</kbd></label>
         <label class="jtt-size-setting"><span>Размер субтитров</span><input type="range" class="jtt-size" min="0.6" max="1.8" step="0.05" value="1"><kbd>− +</kbd></label>
@@ -1005,7 +1008,7 @@
   // Lives inside the player, so it also works in fullscreen where the side panel is hidden.
   // ---------------------------------------------------------------------------------------
   ui.overlayToggle.addEventListener("change", () => setSetting("overlay", ui.overlayToggle.checked));
-  ui.translationToggle.addEventListener("change", () => setSetting("showTranslation", ui.translationToggle.checked));
+  ui.translationToggle.addEventListener("change", () => setSetting("alwaysTranslation", ui.translationToggle.checked));
   ui.hoverPauseToggle.addEventListener("change", () => setSetting("hoverPause", ui.hoverPauseToggle.checked));
   ui.autoPauseToggle.addEventListener("change", () => setSetting("autoPause", ui.autoPauseToggle.checked));
   ui.size.addEventListener("input", () => setSetting("fontScale", Number(ui.size.value)));
@@ -1068,14 +1071,14 @@
     chrome.storage.local.set({ [key]: value });
     if (key === "fontScale") updateOverlaySize();
     if (key === "autoPause") { state.autoPausedIndex = -1; applyAutoPause(); }
-    if (key === "showTranslation" && value) loadTranslationTrack();
+    if (key === "alwaysTranslation") state.revealedLine = "";
     syncSettingsUi();
     renderOverlay(true);
   }
 
   function syncSettingsUi() {
     ui.overlayToggle.checked = state.overlay;
-    ui.translationToggle.checked = state.showTranslation;
+    ui.translationToggle.checked = state.alwaysTranslation;
     ui.hoverPauseToggle.checked = state.hoverPause;
     ui.autoPauseToggle.checked = state.autoPause;
     ui.size.value = String(state.fontScale);
@@ -1109,6 +1112,8 @@
     const key = visible ? `${state.activeIndex}:${cue.text}:${state.showRomaji}` : "";
     ov.root.hidden = !visible;
     if (!visible) { ov.lineKey = ""; hideCard(true); return; }
+    // A revealed translation belongs to that one line: any other line starts hidden again.
+    if (state.revealedLine && state.revealedLine !== cueKey(cue)) state.revealedLine = "";
     if (key !== ov.lineKey || force) {
       if (key !== ov.lineKey) hideCard(true);
       ov.lineKey = key;
@@ -1131,6 +1136,7 @@
     ov.line.replaceChildren();
     if (!reading?.lines?.length) {
       ov.line.textContent = cue.text;
+      ov.line.append(revealButton(cue));
       return;
     }
     reading.lines.forEach((line, lineIndex) => {
@@ -1149,6 +1155,28 @@
         ov.line.append(span);
       });
     });
+    ov.line.append(revealButton(cue));
+  }
+
+  function cueKey(cue) { return `${cue.startMs}:${cue.text}`; }
+  function translationShown(cue) { return state.alwaysTranslation || state.revealedLine === cueKey(cue); }
+
+  // 訳 at the end of the line: translation of this line only, for when the words are clear but the sentence is not.
+  function revealButton(cue) {
+    const button = el("button", "jtt-ov-reveal", "訳");
+    button.type = "button";
+    button.title = "Перевод реплики (E)";
+    button.classList.toggle("jtt-ov-reveal-on", translationShown(cue));
+    button.addEventListener("click", () => toggleLineTranslation());
+    return button;
+  }
+
+  function toggleLineTranslation() {
+    const cue = state.cues[state.activeIndex];
+    if (!cue) return;
+    if (state.alwaysTranslation) { setSetting("alwaysTranslation", false); toast("Перевод под каждой репликой: выкл"); return; }
+    state.revealedLine = state.revealedLine === cueKey(cue) ? "" : cueKey(cue);
+    renderOverlay(true);
   }
 
   // A word plus its auxiliaries/suffixes (食べ+ませ+ん) is one unit to hover.
@@ -1190,10 +1218,13 @@
   }
 
   function drawTranslation(cue) {
-    if (!state.showTranslation) { ov.translation.hidden = true; return; }
-    const text = translationFor(cue);
+    const shown = translationShown(cue);
+    ov.line.querySelector(".jtt-ov-reveal")?.classList.toggle("jtt-ov-reveal-on", shown);
+    if (!shown) { ov.translation.hidden = true; return; }
+    const text = translationFor(cue) || (state.lineTranslations.get(`${state.targetLanguage}:${cue.text}`) === undefined ? "" : "Перевожу…");
     ov.translation.hidden = !text;
-    if (ov.translation.textContent !== (text || "")) ov.translation.textContent = text || "";
+    ov.translation.classList.toggle("jtt-ov-translation-loading", text === "Перевожу…");
+    if (ov.translation.textContent !== text) ov.translation.textContent = text;
   }
 
   function translationFor(cue) {
@@ -1209,7 +1240,11 @@
       state.lineTranslations.set(key, "");
       if (state.lineTranslations.size > 500) state.lineTranslations.delete(state.lineTranslations.keys().next().value);
       sendMessage({ type: "jtt:translate", text: cue.text, targetLanguage: state.targetLanguage }).then((response) => {
-        if (!response?.ok || !response.text) return; // stays empty: no retry storm while offline
+        if (!response?.ok || !response.text) { // no retry storm while offline
+          state.lineTranslations.set(key, "Перевод недоступен (нет сети)");
+          if (state.cues[state.activeIndex] === cue) drawTranslation(cue);
+          return;
+        }
         state.lineTranslations.set(key, response.text);
         if (state.cues[state.activeIndex] === cue) drawTranslation(cue);
       });
@@ -1224,7 +1259,7 @@
     state.translationCues = [];
     state.translationLabel = "";
     syncSettingsUi();
-    if (!state.showTranslation || !state.tracks.length) return;
+    if (!state.tracks.length) return; // loaded in the background so the 訳 button answers instantly
     const language = state.targetLanguage;
     const matches = state.tracks.filter((track) => track.languageCode.toLowerCase().split("-")[0] === language);
     const human = matches.find((track) => track.kind !== "asr") || matches[0];
@@ -1401,7 +1436,11 @@
       d: () => { seekTo(Math.min(state.cues.length - 1, state.activeIndex + 1)); document.querySelector("video")?.play().catch(() => {}); },
       s: replayCue,
       q: () => { setSetting("autoPause", !state.autoPause); toast(`Пауза после реплики: ${state.autoPause ? "вкл" : "выкл"}`); },
-      e: () => { setSetting("showTranslation", !state.showTranslation); toast(`Перевод: ${state.showTranslation ? "вкл" : "выкл"}`); },
+      e: () => {
+        if (!event.shiftKey) { toggleLineTranslation(); return; }
+        setSetting("alwaysTranslation", !state.alwaysTranslation);
+        toast(`Перевод под каждой репликой: ${state.alwaysTranslation ? "вкл" : "выкл"}`);
+      },
       r: () => { ui.romajiToggle.checked = !state.showRomaji; ui.romajiToggle.dispatchEvent(new Event("change")); toast(`Фуригана: ${state.showRomaji ? "вкл" : "выкл"}`); },
       h: () => { setSetting("overlay", !state.overlay); toast(`Субтитры на видео: ${state.overlay ? "вкл" : "выкл"}`); }
     };

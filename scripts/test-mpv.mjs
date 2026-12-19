@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const overlays = [];
 const properties = { 'osd-dimensions': { w: 1280, h: 720 }, 'sub-font-size': 40, 'sub-text': '', 'sub-visibility': true, path: '/tmp/lesson.mkv', 'media-title': 'Lesson', 'time-pos': 12 };
 const observers = {}, messages = {}, events = {}, pending = [], osd = [];
-const files = {};
+const files = {}, bindings = {};
 const mp = {
   options: { read_options() {} },
   utils: {
@@ -37,7 +37,9 @@ const mp = {
   register_event(name, callback) { events[name] = callback; },
   commandv() {},
   command_native_async(command, callback) { pending.push({ command, callback }); },
-  osd_message(message) { osd.push(message); }
+  osd_message(message) { osd.push(message); },
+  add_forced_key_binding(key, name, callback) { bindings[name] = { key, callback }; },
+  remove_key_binding(name) { delete bindings[name]; }
 };
 const commands = [];
 mp.commandv = (...args) => commands.push(args);
@@ -120,8 +122,45 @@ messages['jtt-cycle-translation']();
 assert.equal(properties['user-data/jtt-translation-source'], 'off');
 messages['jtt-cycle-translation']();
 assert.equal(properties['user-data/jtt-translation-source'], 'qwen');
+// 0.11: the line translation is hidden until the 訳 button (or Ctrl+↑) asks for it, for that line only.
+pending.length = 0;
+const lastView = () => overlays.filter((overlay) => !overlay.compute_bounds && /寿司/.test(overlay.data || '')).at(-1).data;
+while (timers.length) timers.shift()();
+assert.match(lastView(), /\}訳$/m, 'the 訳 button is drawn after the line');
+assert.equal(pending.length, 0, 'no line translation is requested until asked');
+// Line 寿司 is 40 px wide and centred at 620..660; the button starts ~14 px after it.
+properties.pause = false;
+observers['mouse-pos']('', { x: 690, y: 675, hover: true });
+assert.ok(bindings['jtt-translation-click'], 'a click binding exists only while over the button');
+assert.equal(properties.pause, true, 'hovering the button pauses like a word');
+bindings['jtt-translation-click'].callback();
+while (timers.length) timers.shift()();
+assert.match(lastView(), /Qwen is translating|Qwen переводит/);
+pending.shift().callback(true, { status: 0 }); // systemctl start
+const lineRequest = pending.shift();
+assert.match(JSON.parse(lineRequest.command.stdin_data).messages[0].content, /natural translation of the complete line/);
+lineRequest.callback(true, { status: 0, stdout: JSON.stringify({ choices: [{ message: { content: 'Sushi.' } }] }) });
+while (timers.length) timers.shift()();
+assert.match(lastView(), /\}Sushi\.$/m);
+observers['mouse-pos']('', { x: 5, y: 5, hover: true });
+assert.equal(bindings['jtt-translation-click'], undefined);
+messages['jtt-toggle-line-translation']();
+while (timers.length) timers.shift()();
+assert.doesNotMatch(lastView(), /Sushi/, 'Ctrl+↑ hides it again');
+messages['jtt-toggle-line-translation']();
+while (timers.length) timers.shift()();
+assert.match(lastView(), /Sushi/, 'cached translation comes back instantly');
+subtitle('寿司\n寿司'); subtitle('寿司');
+while (timers.length) timers.shift()();
+assert.doesNotMatch(lastView(), /Sushi/, 'a new line starts hidden again');
+messages['jtt-toggle-translation-always']();
+while (timers.length) timers.shift()();
+assert.match(lastView(), /Sushi/, 'Alt+Shift+V shows it under every line');
+assert.equal(JSON.parse(files['/state/japanese-tube-tutor.json']).translationAlways, true);
+messages['jtt-toggle-translation-always']();
+pending.length = 0;
 subtitle('');
 assert.deepEqual(JSON.parse(JSON.stringify(properties['user-data/jtt-reading'])), {});
 messages['jtt-save-word']();
 assert.equal(pending.length, 0);
-console.log('PASS: single-run line rendering with centred furigana; hover via mouse-pos pauses and shows the dictionary card; Anki save with audio clip + picture; auto-pause once per line; replay respects sub-delay; hover pause/resume; translation source Qwen/track/off; settings saved; kanji-only readings; stale subtitle replies ignored; native shared properties; selected-word save with source/time; selection cleared between subtitles.');
+console.log('PASS: single-run line rendering with centred furigana; hover via mouse-pos pauses and shows the dictionary card; Anki save with audio clip + picture; auto-pause once per line; replay respects sub-delay; hover pause/resume; translation source Qwen/track/off; line translation only on 訳 click / Ctrl+↑ for that line, Alt+Shift+V for every line; settings saved; kanji-only readings; stale subtitle replies ignored; native shared properties; selected-word save with source/time; selection cleared between subtitles.');
