@@ -31,7 +31,7 @@ const background = vm.createContext({
 });
 vm.runInContext(source, background);
 for (const language of ['en', 'ru']) {
-  const result = await vm.runInContext(`explainWithQwen({selected:'食べる', current:'寿司を食べる。',targetLanguage:'${language}'})`, background);
+  const result = await vm.runInContext(`explainWithModel({selected:'食べる', current:'寿司を食べる。',targetLanguage:'${language}'})`, background);
   assert.equal(result.modelError, false);
   assert.equal(result.targetLanguage, language);
   assert.ok(result.dictionary.length);
@@ -39,7 +39,7 @@ for (const language of ['en', 'ru']) {
 }
 assert.match(promptLog[0], /Write all translations and explanations in English/);
 offline = true;
-const fallback = await vm.runInContext("explainWithQwen({selected:'食べる',current:'寿司を食べる。',targetLanguage:'en'})", background);
+const fallback = await vm.runInContext("explainWithModel({selected:'食べる',current:'寿司を食べる。',targetLanguage:'en'})", background);
 assert.equal(fallback.modelError, true);
 assert.match(fallback.text, /to eat/);
 assert.doesNotMatch(fallback.text, /[А-Яа-яЁё]{3}/);
@@ -66,9 +66,15 @@ try {
             const text = message.payload.text;
             const readings = { '日本語': 'にほんご', '字幕': 'じまく', '寿司': 'すし', '会話': 'かいわ' };
             const tokens = (text.match(/日本語|字幕|寿司|会話|の|\d+|\s+/g) || []).map(surface => ({ surface, reading: readings[surface] || surface, word: !/^\s+$/.test(surface) }));
-            return setTimeout(() => callback({ ok: true, lines: [{ text, tokens }] }), window.readingDelay);
+            // Whole words with their dictionary meanings, as the bridge sends them since 0.13.
+            const rows = window.wholeWords ? [tokens.map(({ surface, reading, word }) => word
+              ? { surface, kind: 'word', parts: [[surface, reading]], reading, lemma: surface, kanji: '', pos: '', notes: ['вежливая форма'], meaning: '', dictionary: 'японский язык' }
+              : { surface, kind: 'text', parts: [[surface, '']] })] : undefined;
+            return setTimeout(() => callback({ ok: true, lines: [{ text, tokens }], rows }), window.readingDelay);
           }
           if (message.type === 'jtt:save-word') return callback({ ok: true, count: 1, duplicate: false });
+          if (message.type === 'jtt:line') return callback({ ok: true, rows: [[{ surface: '日本語', kind: 'word', parts: [['日本語', 'にほんご']], reading: 'にほんご',
+            lemma: '日本語', kanji: '', pos: '', notes: ['вежливая форма'], meaning: 'по-японски', dictionary: 'японский язык' }]] });
           if (message.type === 'jtt:lookup') return callback({ ok: true, lemma: message.payload.word, reading: 'にほんご', meanings: ['Japanese (language)'] });
           if (message.type === 'jtt:translate') return setTimeout(() => callback({ ok: true, text: 'Japanese subtitles' }), 0);
           if (message.type === 'jtt:captions') return callback({ ok: true, cues: Array.from({ length: 240 }, (_, i) => ({
@@ -202,6 +208,16 @@ try {
   await page.waitForFunction(() => document.querySelector('.jtt-answer-text').textContent.startsWith('TRANSLATION:'));
   await page.waitForTimeout(650);
   assert.match(await page.locator('.jtt-answer-text').textContent(), /^TRANSLATION:/);
+  // 0.13: whole words; the card shows the meaning in this line, the dictionary and the form.
+  await page.evaluate(() => { window.wholeWords = true; const video = document.querySelector('video'); video.currentTime = 1100.5; });
+  await page.waitForFunction(() => /220/.test(document.querySelector('.jtt-ov-line')?.textContent || '') && document.querySelector('.jtt-ov-line ruby'));
+  await page.evaluate(() => document.querySelector('.jtt-ov-word').dispatchEvent(new MouseEvent('mouseenter')));
+  await page.waitForFunction(() => document.querySelector('.jtt-ov-card-here')?.textContent === 'по-японски');
+  assert.deepEqual(await page.locator('.jtt-ov-card-meanings li').allTextContents(), ['по-японски', 'японский язык', 'вежливая форма']);
+  const askedLine = await page.evaluate(() => window.testRequests.filter(request => request.type === 'jtt:line').at(-1).payload);
+  assert.match(askedLine.line, /^日本語の字幕 220/);
+  await page.evaluate(() => [...document.querySelectorAll('.jtt-ov-card-actions button')].find(node => /Anki/.test(node.textContent)).click());
+  assert.equal(await page.evaluate(() => window.testRequests.filter(request => request.type === 'jtt:save-word').at(-1).payload.meaning), 'по-японски\nяпонский язык');
   await page.setViewportSize({ width: 430, height: 540 });
   assert.ok(await page.locator('.jtt-body').evaluate(node => node.clientHeight > 0 && node.scrollHeight > node.clientHeight));
   await fs.mkdir(path.join(root, 'runtime/updates'), { recursive: true });

@@ -462,7 +462,9 @@
 .jtt-ov-card-meanings li + li { margin-top: 0.15em; }
 .jtt-ov-card-meanings li::marker { color: var(--jtt-muted); }
 .jtt-ov-muted { color: var(--jtt-muted); list-style: none; margin-left: -1.3em; }
-.jtt-ov-card-qwen {
+.jtt-ov-card-here { color: #fff; font-size: 1.2em; font-weight: 600; list-style: none; margin-left: -1.3em; }
+.jtt-ov-card-form { color: var(--jtt-blue); list-style: none; margin-left: -1.3em; }
+.jtt-ov-card-answer {
   margin-top: 0.7em;
   padding: 0.6em 0.75em;
   border-left: 3px solid var(--jtt-blue);

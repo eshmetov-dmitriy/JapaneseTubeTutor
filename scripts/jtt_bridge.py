@@ -16,6 +16,8 @@ from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from jtt_context import StoryContext
+from jtt_lines import Lines, Model
+from jtt_words import Dictionary, Words, russian_glosses, english_senses
 from janome.tokenizer import Tokenizer
 from pykakasi import kakasi
 
@@ -26,10 +28,15 @@ MEDIA_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,120}\.(?:mp3|ogg|opus|m4a|jpg|jpeg|w
 
 
 class Reader:
-    def __init__(self):
+    def __init__(self, dictionary=ROOT / "runtime" / "dictionary" / "jmdict.sqlite"):
         self.tokenizer = Tokenizer()
         self.converter = kakasi()
         self.lock = threading.RLock()
+        self.words = Words(self.tokenize, lambda text: self.kana(text)[0], Dictionary(dictionary))
+
+    def tokenize(self, text):
+        with self.lock:
+            return list(self.tokenizer.tokenize(text))
 
     def kana(self, text):
         with self.lock:
@@ -89,7 +96,29 @@ class Reader:
         file = ROOT / "extension" / "dictionary" / f"dict-{index:02d}.json"
         return json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
 
+    def find_word(self, word, context=""):
+        """The word of the line that is `word` or contains it (知っ in 知ってる), with its dictionary entry."""
+        if not self.words.dictionary.available:
+            return None
+        rows = [w for row in (context or word).split("\n") for w in self.words.line(row) if w["kind"] == "word"]
+        match = next((w for w in rows if w["surface"] == word), None) or next((w for w in rows if any(p[0] == word for p in w["parts"])), None)
+        if match is None:
+            rows = [w for w in self.words.line(word) if w["kind"] == "word"]
+            match = rows[0] if len(rows) == 1 else None
+        if match is None or not match["en"]:
+            return None
+        entry = next((e for e in self.words.dictionary.find(match["lemma"]) if english_senses(e, match["lemma"]) == match["en"]), None)
+        return {"entry": entry, "lemma": match["lemma"], "reading": self.words.dictionary_reading(match)} if entry else None
+
     def lookup(self, word, context="", target="en"):
+        found = self.find_word(word, context)
+        if found:
+            meanings = russian_glosses(found["entry"]) if target == "ru" else english_senses(found["entry"], found["lemma"], 6)
+            if not meanings:
+                meanings = english_senses(found["entry"], found["lemma"], 6)
+            return {"word": word, "lemma": found["lemma"], "reading": found["reading"], "romaji": self.kana(found["reading"])[1],
+                    "meaning": "; ".join(meanings), "meanings": meanings, "context": context,
+                    "contextRomaji": self.analyze(context or word)["romaji"], "targetLanguage": target}
         analyzed = self.analyze(context or word)
         tokens = [token for line in analyzed["lines"] for token in line["tokens"]]
         token = next((t for t in tokens if t["surface"] == word), None)
@@ -236,7 +265,20 @@ def number(payload, key, default=0.0):
     return float(value)
 
 
-def make_handler(reader, vocabulary, stories):
+def references(payload):
+    """Subtitle tracks of the same video in other languages: [{"path", "track", "lang", "name"}]."""
+    items = payload.get("references", [])
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+        raise ValueError("references must be a list")
+    result = []
+    for item in items[:6]:
+        path = media_path(item, "path")
+        if path:
+            result.append({"path": path, "track": int(number(item, "track", -1)), "lang": string(item, "lang", 8), "name": string(item, "name", 200)})
+    return result
+
+
+def make_handler(reader, vocabulary, stories, lines):
     class Handler(BaseHTTPRequestHandler):
         def reply(self, status, data):
             raw = json.dumps(data, ensure_ascii=False, allow_nan=False).encode()
@@ -255,7 +297,7 @@ def make_handler(reader, vocabulary, stories):
             if not self.authorized():
                 return self.reply(403, {"ok": False, "error": "Forbidden"})
             if self.path == "/health":
-                return self.reply(200, {"ok": True, "service": "Japanese Tube Tutor readings", "version": "0.11.0"})
+                return self.reply(200, {"ok": True, "service": "Japanese Tube Tutor readings", "version": "0.13.0"})
             self.reply(404, {"ok": False, "error": "Not found"})
 
         def do_POST(self):
@@ -269,7 +311,11 @@ def make_handler(reader, vocabulary, stories):
                 if not isinstance(data, dict):
                     raise ValueError("Expected an object")
                 if self.path == "/romanize":
-                    return self.reply(200, {"ok": True, **reader.analyze(string(data, "text", 4000))})
+                    text = string(data, "text", 4000)
+                    # rows: whole words for the browser extension; lines: morphemes with romaji.
+                    rows = [[lines.show(word, "", "ru" if data.get("targetLanguage") == "ru" else "en") for word in reader.words.line(row)]
+                            for row in text.replace("\r", "").split("\n")] if reader.words.dictionary.available else []
+                    return self.reply(200, {"ok": True, **reader.analyze(text), "rows": rows})
                 if self.path == "/lookup":
                     return self.reply(200, {"ok": True, **reader.lookup(string(data, "word", 250), string(data, "context", 4000), "ru" if data.get("targetLanguage") == "ru" else "en")})
                 if self.path == "/vocabulary":
@@ -279,9 +325,17 @@ def make_handler(reader, vocabulary, stories):
                     path = media_path(data, "path")
                     if not path:
                         raise ValueError("path is required")
-                    key = stories.open(path, int(number(data, "track", -1)), media_path(data, "referencePath"),
-                                       int(number(data, "referenceTrack", -1)), string(data, "referenceName", 200))
+                    key = stories.open(path, int(number(data, "track", -1)), references(data))
                     return self.reply(200, {"ok": True, "key": key})
+                if self.path == "/line":
+                    # Words, meanings and translations of the line on the screen (jtt_lines.py).
+                    return self.reply(200, lines.at(string(data, "key", 64), number(data, "time"), string(data, "line", 4000),
+                                                    "ru" if data.get("targetLanguage") == "ru" else "en", number(data, "delay", 0.0),
+                                                    string(data, "wait", 8), string(data, "source", 8), string(data, "translation", 2000),
+                                                    data.get("prepare") is True))
+                if self.path == "/mode":
+                    lines.mode(data.get("on") is True)
+                    return self.reply(200, {"ok": True})
                 if self.path == "/context/at":
                     return self.reply(200, stories.at(string(data, "key", 64), number(data, "time"),
                                                       string(data, "line", 4000), number(data, "delay", 0.0)))
@@ -304,5 +358,6 @@ if __name__ == "__main__":
     reader = Reader()
     # Slot 1 of llama-server is for the background analysis; interactive requests use slot 0.
     stories = StoryContext(args.context_dir, slot=1, reading=lambda text: reader.kana(text)[0])
+    lines = Lines(stories, reader.words, Model(18139, "japanese-tube-tutor-model.service"), args.context_dir)
     ThreadingHTTPServer(("127.0.0.1", args.port),
-                        make_handler(reader, Vocabulary(args.vocabulary_dir, reader), stories)).serve_forever()
+                        make_handler(reader, Vocabulary(args.vocabulary_dir, reader), stories, lines)).serve_forever()

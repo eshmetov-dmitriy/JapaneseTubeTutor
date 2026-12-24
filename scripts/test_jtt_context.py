@@ -56,7 +56,7 @@ Jolyne got fifteen years.
 """
 
 
-class FakeQwen:
+class FakeModel:
     def __init__(self):
         self.requests = []
 
@@ -83,7 +83,7 @@ class ContextTests(unittest.TestCase):
     def story(self):
         story = Story("k", self.ja, load_cues(self.ja, -1), Path(self.directory.name) / "k.json",
                       load_cues(self.en, -1, japanese=False), "ENG")
-        story.ask = FakeQwen()
+        story.ask = FakeModel()
         return story
 
     def test_parsing_cleans_tags_and_drawings(self):
@@ -136,6 +136,34 @@ class ContextTests(unittest.TestCase):
         again.load()
         self.assertEqual(len(again.results), 3, "a second viewing starts from the cache")
 
+    def test_switching_the_mode_off_is_not_an_error(self):
+        story, studying = self.story(), [True]
+        story.hold = lambda: not studying[0]
+
+        def killed(messages, max_tokens, slot):
+            studying[0] = False         # Ctrl+J: the model goes away in the middle of an answer
+            raise ConnectionError("Remote end closed connection without response")
+
+        def broken(messages, max_tokens, slot):
+            raise ConnectionError("no model")
+
+        story.ask = killed
+        thread = threading.Thread(target=story.run, args=(None,), daemon=True)
+        thread.start()
+        time.sleep(0.2)
+        self.assertFalse(studying[0])
+        self.assertEqual(story.at(4.0)["error"], "")
+        self.assertEqual([track["lang"] for track in story.at(4.0)["tracks"]], [track["lang"] for track in story.tracks])
+        story.stopped = True
+        story.wake.set()
+        thread.join(5)
+        story.stopped, story.ask, studying[0] = False, broken, True
+        threading.Thread(target=story.run, args=(None,), daemon=True).start()
+        time.sleep(0.2)
+        self.assertEqual(story.at(4.0)["error"], "no model", "a real failure is still shown")
+        story.stopped = True
+        story.wake.set()
+
     def test_cut_off_answer_keeps_complete_parts(self):
         data = parse_answer('{"summary": "Jolyne is \\"sad\\".", "entries": [{"ja": "徐倫", "kind": "character"}, {"ja": "ロ')
         self.assertEqual(data, {"summary": 'Jolyne is "sad".', "entries": [{"ja": "徐倫", "kind": "character"}]})
@@ -144,20 +172,24 @@ class ContextTests(unittest.TestCase):
 
     def test_bridge_endpoints(self):
         from jtt_bridge import Reader, Vocabulary, TOKEN, make_handler
-        original = jtt_context.ask_qwen
-        jtt_context.ask_qwen = FakeQwen()
+        from jtt_lines import Lines
+        original = jtt_context.ask_model
+        jtt_context.ask_model = FakeModel()
         try:
             reader = Reader()
             stories = StoryContext(self.directory.name + "/context", reading=lambda text: reader.kana(text)[0])
-            server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(reader, Vocabulary(self.directory.name, reader), stories))
+            stories.grace = 0
+            server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(reader, Vocabulary(self.directory.name, reader), stories, Lines(stories, reader.words)))
             threading.Thread(target=server.serve_forever, daemon=True).start()
 
             def post(path, payload):
                 request = Request(f"http://127.0.0.1:{server.server_port}{path}", json.dumps(payload).encode(),
                                   {"Authorization": "Bearer " + TOKEN, "Content-Type": "application/json"})
                 return json.load(urlopen(request))
-            key = post("/context/open", {"path": self.ja, "track": -1, "referencePath": self.en, "referenceTrack": -1,
-                                         "referenceName": "ENG"})["key"]
+            key = post("/context/open", {"path": self.ja, "track": -1, "references": [
+                {"path": self.en, "track": -1, "lang": "en", "name": "ENG"}]})["key"]
+            stories.hold = None     # as if the study mode were on
+            stories.stories.get(key) and setattr(stories.stories[key], "hold", None)
             deadline = time.time() + 5
             while not post("/context/at", {"key": key, "time": 700}).get("complete") and time.time() < deadline:
                 time.sleep(0.05)
@@ -165,11 +197,13 @@ class ContextTests(unittest.TestCase):
             self.assertTrue(result["complete"])
             self.assertEqual(result["referenceName"], "ENG")
             self.assertEqual({name["ja"]: name["reading"] for name in result["names"]}["徐倫"], "じょりん")
+            line = post("/line", {"key": key, "time": 1.0, "line": "（徐倫(じょりーん)）雨だ…", "targetLanguage": "en"})
+            self.assertEqual(line["human"]["en"], {"text": "It's raining.", "name": "ENG"})
             with self.assertRaises(Exception):
                 post("/context/open", {"path": "relative/file.srt"})
             server.shutdown()
         finally:
-            jtt_context.ask_qwen = original
+            jtt_context.ask_model = original
 
 
 if __name__ == "__main__":

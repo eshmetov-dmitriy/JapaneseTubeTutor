@@ -48,31 +48,59 @@ const context = vm.createContext({ mp, setTimeout: (fn, ms) => { timers.push(fn)
   setInterval: (fn) => { context.tick = fn; return 1; }, clearInterval() { context.tick = null; } });
 vm.runInContext(fs.readFileSync(new URL('../mpv/japanese-tube-tutor.js', import.meta.url), 'utf8'), context);
 function subtitle(text) { properties['sub-text'] = text; observers['sub-text']('sub-text', text); }
+function flush() { while (timers.length) timers.shift()(); }
+const endpoint = (item) => (item.command.args.at(-1).match(/\/[a-z/]+$/) || [''])[0];
+const lineRequests = () => pending.filter((item) => endpoint(item) === '/line');
+const word = (surface, reading, meaning, more = {}) => ({ surface, kind: 'word', parts: [[surface, reading]], reading, lemma: surface, kanji: '', pos: 'noun',
+  notes: [], meaning, dictionary: '', ...more });
+const text = (surface) => ({ surface, kind: 'text', parts: [[surface, '']] });
+function answer(item, result) {
+  const request = JSON.parse(item.command.stdin_data);
+  item.callback(true, { status: 0, stdout: JSON.stringify({ ok: true, line: request.line, rows: [[text(request.line)]], human: {}, model: '', tracks: [],
+    ready: { line: false, words: false }, error: '', loading: false, ...result }) });
+}
+const lastView = () => overlays.filter((overlay) => !overlay.compute_bounds && overlay.data && !/Japanese Tube Tutor/.test(overlay.data)).at(-1).data;
+const drawn = (data) => data.split('\n').map((event) => event.replace(/\{[^}]*\}/g, '')).join('\n');
+
 subtitle('日本語'); // Kanji-only captions must work in MuJS too; no Unicode regexp ranges.
 assert.equal(pending.length, 1);
+assert.equal(endpoint(pending[0]), '/line');
 const old = pending.pop();
 subtitle('寿司');
 const current = pending.pop();
-current.callback(true, { status: 0, stdout: JSON.stringify({ ok: true, text: '寿司', reading: 'すし', romaji: 'sushi',
-  lines: [{ text: '寿司', tokens: [{ surface: '寿司', reading: 'すし', word: true, pos: '名詞', lemma: '寿司' }] }] }) });
-old.callback(true, { status: 0, stdout: JSON.stringify({ ok: true, text: '日本語', reading: 'にほんご' }) });
-assert.equal(properties['user-data/jtt-reading'].text, '寿司');
+assert.deepEqual(JSON.parse(current.command.stdin_data), { key: '', time: 0, line: '寿司', targetLanguage: 'en', delay: 0, wait: '', prepare: false, source: 'auto' });
+answer(current, { rows: [[word('寿司', 'すし', '', { dictionary: 'sushi' })]] });
+answer(old, { rows: [[word('日本語', 'にほんご', '')]] });
+flush();
+assert.match(drawn(lastView()), /^寿司$/m, 'a late answer for the previous line changes nothing');
 messages['jtt-save-word']();
 assert.equal(pending.length, 0);
-// New renderer: one text run for the line, furigana centred over the kanji, hover via mouse-pos.
-observers['user-data/jtt-interactive']('', true);
-while (timers.length) timers.shift()();
-const drawn = overlays.filter((overlay) => !overlay.compute_bounds).at(-1).data;
-assert.match(drawn, /\\fnNoto Sans CJK JP Medium\\fs40[^}]*\}寿司/);
-assert.match(drawn, /\\an7\\pos\(620,\d+\)[^}]*\}すし/, 'furigana centred over the 40 px wide word');
+// One text run for the line, furigana centred over the kanji, hover via mouse-pos without any mode.
+assert.match(lastView(), /\\fnNoto Sans CJK JP Medium\\fs40[^}]*\}寿司/);
+assert.match(lastView(), /\\an7\\pos\(620,\d+\)[^}]*\}すし/, 'furigana centred over the 40 px wide word');
 properties.pause = false;
+// Until Ctrl+J nothing asks for the model: no cards, no work ahead.
 observers['mouse-pos']('', { x: 630, y: 660, hover: true });
-assert.equal(properties.pause, true, 'hovering a word pauses');
-const lookup = pending.pop();
-assert.match(lookup.command.args.at(-1), /\/lookup$/);
-lookup.callback(true, { status: 0, stdout: JSON.stringify({ ok: true, lemma: '寿司', reading: 'すし', meanings: ['sushi'] }) });
-while (timers.length) timers.shift()();
-assert.match(overlays.at(-1).data, /Dictionary: sushi/);
+assert.equal(timers.length, 0, 'no lookup before the study mode is on');
+assert.equal(pending.length, 0);
+messages['jtt-toggle-mode']();
+const modeOn = pending.shift();
+assert.equal(endpoint(modeOn), '/mode');
+assert.equal(JSON.parse(modeOn.command.stdin_data).on, true);
+assert.equal(JSON.parse(pending.shift().command.stdin_data).prepare, true, 'now the next lines are prepared');
+flush();
+observers['mouse-pos']('', { x: 5, y: 5, hover: true });
+observers['mouse-pos']('', { x: 630, y: 660, hover: true });
+assert.equal(properties.pause, false, 'the mouse passing over a word does not stop the video');
+timers.shift()(); // it stayed
+assert.equal(properties.pause, true, 'staying on a word pauses');
+flush();
+assert.match(drawn(lastView()), /sushi/, 'the dictionary meaning is there at once');
+const meaning = lineRequests().at(-1);
+assert.equal(JSON.parse(meaning.command.stdin_data).wait, 'words');
+answer(meaning, { rows: [[word('寿司', 'すし', 'a sushi roll', { dictionary: 'sushi', notes: ['polite'] })]], ready: { line: false, words: true } });
+flush();
+assert.match(drawn(lastView()), /寿司【すし】\na sushi roll\nsushi\n• polite/, 'word, meaning in this line, dictionary, form');
 pending.length = 0;
 properties['sub-start'] = 10; properties['sub-end'] = 13; properties['sub-delay'] = 0.5; properties['time-pos'] = 12;
 messages['jtt-save-word']();
@@ -92,7 +120,7 @@ const payload = JSON.parse(saved.command.stdin_data);
 assert.match(payload.audio, /^jtt-[a-z0-9]+\.mp3$/);
 assert.match(payload.image, /^jtt-[a-z0-9]+\.jpg$/);
 delete payload.audio; delete payload.image;
-assert.deepEqual(payload, { word: '寿司', meaning: 'sushi', context: '寿司', targetLanguage: 'en', source: '/tmp/lesson.mkv', sourceTitle: 'Lesson', timestamp: 12 });
+assert.deepEqual(payload, { word: '寿司', meaning: 'a sushi roll\nsushi', context: '寿司', targetLanguage: 'en', source: '/tmp/lesson.mkv', sourceTitle: 'Lesson', timestamp: 12 });
 saved.callback(true, { status: 0, stdout: JSON.stringify({ ok: true, record: { lemma: '寿司', reading: 'すし' }, count: 1 }) });
 assert.match(osd.at(-1), /Anki сохранено: 寿司 \[すし\] \+ звук и кадр/);
 // Study controls: pause after the line, pause on hover with resume, persisted settings.
@@ -113,52 +141,119 @@ assert.equal(properties.pause, true);
 messages['jtt-hover-leave']();
 timers.pop()();
 assert.equal(properties.pause, false);
-properties['track-list'] = [{ id: 1, type: 'sub', lang: 'jpn' }, { id: 2, type: 'sub', lang: 'eng', title: 'Official' }];
-properties.sid = 1;
-messages['jtt-cycle-translation']();
-assert.equal(properties['secondary-sid'], 2);
-assert.equal(properties['user-data/jtt-translation-source'], 'track');
-messages['jtt-cycle-translation']();
-assert.equal(properties['user-data/jtt-translation-source'], 'off');
-messages['jtt-cycle-translation']();
-assert.equal(properties['user-data/jtt-translation-source'], 'qwen');
-// 0.11: the line translation is hidden until the 訳 button (or Ctrl+↑) asks for it, for that line only.
+// The card disappears when the mouse has left the word.
+observers['mouse-pos']('', { x: 5, y: 5, hover: true });
+flush();
+assert.doesNotMatch(drawn(lastView()), /sushi/);
+
+// Translation: hidden until the 訳 button (or Ctrl+↑) asks for it, for that line only. People's subtitles come first.
+delete properties['sub-start']; delete properties['sub-end'];
+const human = { rows: [[word('寿司', 'すし', 'sushi')]], human: { en: { text: 'Sushi time!', name: 'Fansub' } }, tracks: [{ lang: 'en', name: 'Fansub' }],
+  ready: { line: false, words: true } };
+subtitle('寿司だ'); answer(pending.pop(), human); flush();
 pending.length = 0;
-const lastView = () => overlays.filter((overlay) => !overlay.compute_bounds && /寿司/.test(overlay.data || '')).at(-1).data;
-while (timers.length) timers.shift()();
-assert.match(lastView(), /\}訳$/m, 'the 訳 button is drawn after the line');
-assert.equal(pending.length, 0, 'no line translation is requested until asked');
-// Line 寿司 is 40 px wide and centred at 620..660; the button starts ~14 px after it.
+assert.match(drawn(lastView()), /^訳$/m, 'the 訳 button is drawn after the line');
+assert.match(drawn(lastView()), /^語$/m, 'and the 語 button');
+assert.doesNotMatch(drawn(lastView()), /Sushi time/);
+const lineBefore = lastView().match(/\\pos\((\d+,\d+)\)[^}]*\}寿司/)[1];
 properties.pause = false;
+// The line is 40 px wide and centred at 620..660; the buttons start ~14 px after it.
 observers['mouse-pos']('', { x: 690, y: 675, hover: true });
 assert.ok(bindings['jtt-translation-click'], 'a click binding exists only while over the button');
 assert.equal(properties.pause, true, 'hovering the button pauses like a word');
 bindings['jtt-translation-click'].callback();
-while (timers.length) timers.shift()();
-assert.match(lastView(), /Qwen is translating|Qwen переводит/);
-pending.shift().callback(true, { status: 0 }); // systemctl start
-const lineRequest = pending.shift();
-assert.match(JSON.parse(lineRequest.command.stdin_data).messages[0].content, /natural translation of the complete line/);
-lineRequest.callback(true, { status: 0, stdout: JSON.stringify({ choices: [{ message: { content: 'Sushi.' } }] }) });
-while (timers.length) timers.shift()();
-assert.match(lastView(), /\}Sushi\.$/m);
+flush();
+assert.match(drawn(lastView()), /^Sushi time!$/m);
+assert.match(drawn(lastView()), /^Fansub$/m, 'whose translation it is');
+assert.equal(lastView().match(/\\pos\((\d+,\d+)\)[^}]*\}寿司/)[1], lineBefore, 'the Japanese line does not move');
+assert.equal(pending.length, 0, 'the model is not needed');
 observers['mouse-pos']('', { x: 5, y: 5, hover: true });
 assert.equal(bindings['jtt-translation-click'], undefined);
-messages['jtt-toggle-line-translation']();
-while (timers.length) timers.shift()();
-assert.doesNotMatch(lastView(), /Sushi/, 'Ctrl+↑ hides it again');
-messages['jtt-toggle-line-translation']();
-while (timers.length) timers.shift()();
-assert.match(lastView(), /Sushi/, 'cached translation comes back instantly');
-subtitle('寿司\n寿司'); subtitle('寿司');
-while (timers.length) timers.shift()();
-assert.doesNotMatch(lastView(), /Sushi/, 'a new line starts hidden again');
-messages['jtt-toggle-translation-always']();
-while (timers.length) timers.shift()();
-assert.match(lastView(), /Sushi/, 'Alt+Shift+V shows it under every line');
+messages['jtt-toggle-line-translation'](); flush();
+assert.doesNotMatch(drawn(lastView()), /Sushi time/, 'Ctrl+↑ hides it again');
+messages['jtt-toggle-translation-always'](); flush();
+assert.match(drawn(lastView()), /Sushi time/, 'Alt+Shift+V shows it under every line');
 assert.equal(JSON.parse(files['/state/japanese-tube-tutor.json']).translationAlways, true);
-messages['jtt-toggle-translation-always']();
+messages['jtt-toggle-translation-always'](); flush();
+// No human line: the model translates, and the box says so.
+subtitle('寿司か'); answer(pending.pop(), { rows: [[word('寿司', 'すし', 'sushi')]], ready: { line: false, words: true } }); flush();
+messages['jtt-toggle-line-translation'](); flush();
+assert.match(drawn(lastView()), /Перевожу…/);
+const asked = lineRequests().at(-1);
+assert.equal(JSON.parse(asked.command.stdin_data).wait, 'line');
+answer(asked, { rows: [[word('寿司', 'すし', 'sushi')]], model: 'Is it sushi?', ready: { line: true, words: true } }); flush();
+assert.match(drawn(lastView()), /Is it sushi\?\nмашинный перевод/);
 pending.length = 0;
+subtitle('寿司\n寿司'); subtitle('寿司か'); flush();
+assert.doesNotMatch(drawn(lastView()), /Is it sushi/, 'a new line starts hidden again');
+messages['jtt-toggle-line-translation'](); flush();
+assert.match(drawn(lastView()), /Is it sushi/, 'cached translation comes back instantly');
+// A model that is not running is said so instead of waiting forever.
+subtitle('寿司よ'); answer(pending.pop(), {}); flush(); pending.length = 0;
+messages['jtt-toggle-line-translation'](); flush();
+lineRequests().at(-1).callback(true, { status: 7 }); flush();
+assert.match(drawn(lastView()), /Локальная модель недоступна/);
+pending.length = 0;
+
+// Breakdown (語 / Alt+W): every word with its reading, form and particles; the video waits.
+subtitle('寿司を食べた');
+answer(pending.pop(), { rows: [[word('寿司', 'すし', 'sushi'), { ...word('を', 'を', 'direct object'), kind: 'grammar' },
+  word('食べた', 'たべた', 'to eat', { lemma: '食べる', notes: ['past'] })]], human: { en: { text: 'I ate sushi.', name: 'Fansub' } }, ready: { line: false, words: true } });
+flush();
+properties.pause = false;
+messages['jtt-toggle-breakdown'](); flush();
+assert.equal(properties.pause, true);
+assert.match(drawn(lastView()), /寿司\n【すし】\nsushi\nを — direct\s+object\n[^\n]*\n食べた\n【たべた】 ← 食べる\nto eat\npast/);
+assert.match(drawn(lastView()), /I ate sushi\./, 'with the translation of the line');
+messages['jtt-toggle-breakdown'](); flush();
+assert.equal(properties.pause, false, 'closing it resumes what it paused');
+assert.doesNotMatch(drawn(lastView()), /direct\s+object/);
+
+// Alt+V: best available → model → off.
+messages['jtt-cycle-translation']();
+assert.match(osd.at(-1), /машинный перевод/);
+assert.equal(JSON.parse(files['/state/japanese-tube-tutor.json']).translationLanguage, 'model');
+messages['jtt-cycle-translation'](); flush();
+assert.doesNotMatch(drawn(lastView()), /^訳$/m, 'no 訳 button when translations are off');
+messages['jtt-cycle-translation']();
+// A stream has no file for the bridge: an embedded track is shown through mpv's secondary subtitle.
+properties['track-list'] = [{ id: 1, type: 'sub', lang: 'jpn' }, { id: 2, type: 'sub', lang: 'ger', title: 'Official' }];
+properties.sid = 1;
+messages['jtt-cycle-translation']();
+assert.equal(properties['secondary-sid'], 2);
+messages['jtt-cycle-translation'](); messages['jtt-cycle-translation'](); messages['jtt-cycle-translation']();
+assert.equal(properties['secondary-sid'], 'no');
+// Ctrl+J turns the mode off: the model is unloaded, people's translations stay.
+pending.length = 0;
+messages['jtt-toggle-mode']();
+assert.deepEqual(pending.map((item) => [endpoint(item), JSON.parse(item.command.stdin_data).on]), [['/mode', false]]);
+assert.equal('mode' in JSON.parse(files['/state/japanese-tube-tutor.json']), false, 'the mode is never remembered');
+flush(); pending.length = 0;
+observers['mouse-pos']('', { x: 620, y: 660, hover: true });
+assert.equal(timers.length, 0, 'no lookup when it is off');
+subtitle('寿司だよ'); answer(pending.pop(), human); flush();
+messages['jtt-toggle-line-translation'](); flush();
+assert.match(drawn(lastView()), /Sushi time/);
+assert.equal(pending.length, 0, 'a human translation does not need the mode');
+// A line nobody translated: asking for it turns the mode on.
+subtitle('寿司さ'); answer(pending.pop(), { rows: [[word('寿司', 'すし', '')]] }); flush();
+messages['jtt-toggle-translation-always'](); flush();
+assert.equal(pending.length, 0, 'showing every translation does not start the model by itself');
+messages['jtt-toggle-translation-always'](); flush();
+messages['jtt-toggle-line-translation'](); flush();
+assert.equal(endpoint(pending[0]), '/mode');
+assert.equal(JSON.parse(lineRequests().at(-1).command.stdin_data).wait, 'line');
+// A video in another language: Ctrl+J starts no model and leaves mpv-easy-translate (Ctrl+I) alone.
+messages['jtt-toggle-mode'](); subtitle('Hello'); pending.length = 0;
+properties['track-list'] = [{ id: 1, type: 'sub', lang: 'eng' }];
+messages['jtt-toggle-mode']();
+assert.equal(commands.filter((command) => command.includes('toggle-interactive-translate')).length, 0);
+assert.match(fs.readFileSync(new URL('../mpv/config/input.conf', import.meta.url), 'utf8'), /^CTRL\+i script-message toggle-interactive-translate$[^]*^CTRL\+j script-message jtt-toggle-mode$/m);
+assert.equal(pending.length, 0);
+properties['track-list'] = [{ id: 1, type: 'sub', lang: 'jpn' }];
+subtitle('寿司'); messages['jtt-toggle-mode']();
+observers['mouse-pos']('', { x: 5, y: 5, hover: true });
+flush(); pending.length = 0;
 // 0.12: Ctrl+↓ just after a line ended replays that line, not the one that has just appeared.
 properties['sub-start'] = 10; properties['sub-end'] = 13; properties['sub-delay'] = 0.5; properties['time-pos'] = 12;
 subtitle('寿司は？'); pending.length = 0;
@@ -173,45 +268,53 @@ delete properties['sub-start']; delete properties['sub-end']; properties['time-p
 subtitle(''); pending.length = 0;
 messages['jtt-replay-line']();
 assert.deepEqual(commands.at(-1), ['seek', '14.1', 'absolute+exact'], 'between lines: the last line heard');
-// Story context: the Japanese file and an English reference track go to the bridge; the line is
-// translated with what was said before it and the English line of the same moment.
+// The Japanese file and people's translations of it go to the bridge: my language first, no picture subtitles, no signs-only tracks.
 properties['working-directory'] = '/tmp';
 properties['track-list'] = [{ id: 1, type: 'sub', lang: 'jpn', external: true, 'external-filename': 'lesson.ja.srt', codec: 'subrip' },
-  { id: 2, type: 'sub', lang: 'rus', 'ff-index': 2, codec: 'ass' }, { id: 3, type: 'sub', lang: 'eng', 'ff-index': 3, codec: 'ass', title: 'Official' },
-  { id: 4, type: 'sub', lang: 'eng', 'ff-index': 4, codec: 'hdmv_pgs_subtitle' }];
+  { id: 2, type: 'sub', lang: 'rus', 'ff-index': 2, codec: 'ass', title: 'Люди' }, { id: 3, type: 'sub', lang: 'eng', 'ff-index': 3, codec: 'ass', title: 'Official' },
+  { id: 4, type: 'sub', lang: 'eng', 'ff-index': 4, codec: 'hdmv_pgs_subtitle' }, { id: 5, type: 'sub', lang: 'rus', 'ff-index': 5, codec: 'ass', title: 'Надписи' },
+  { id: 6, type: 'sub', lang: 'fre', 'ff-index': 6, codec: 'subrip', title: 'Dedans' }, { id: 7, type: 'sub', lang: 'fr', external: true, 'external-filename': '/tmp/lesson.fr.srt', codec: 'subrip', title: 'fr.srt' }];
 properties.sid = 1;
-observers.sid('', 1);
-while (timers.length) timers.shift()();
+messages['jtt-cycle-language'](); flush(); pending.length = 0;
+observers.sid('', 1); flush();
 const open = pending.pop();
-assert.match(open.command.args.at(-1), /\/context\/open$/);
-assert.deepEqual(JSON.parse(open.command.stdin_data), { path: '/tmp/lesson.ja.srt', track: -1, referencePath: '/tmp/lesson.mkv',
-  referenceTrack: 3, referenceName: 'ENG Official' });
+assert.equal(endpoint(open), '/context/open');
+assert.deepEqual(JSON.parse(open.command.stdin_data), { path: '/tmp/lesson.ja.srt', track: -1, references: [
+  { path: '/tmp/lesson.mkv', track: 2, lang: 'ru', name: 'Люди' }, { path: '/tmp/lesson.mkv', track: 3, lang: 'en', name: 'Official' },
+  { path: '/tmp/lesson.fr.srt', track: -1, lang: 'fr', name: 'субтитры FR' }] }, 'a file next to the video replaces the track inside');
 open.callback(true, { status: 0, stdout: JSON.stringify({ ok: true, key: 'k1' }) });
 properties['sub-start'] = 20; properties['sub-end'] = 22; properties['time-pos'] = 20.5;
 subtitle('寿司');
-const at = pending.find((item) => /\/context\/at$/.test(item.command.args.at(-1)));
-assert.deepEqual(JSON.parse(at.command.stdin_data), { key: 'k1', time: 20, line: '寿司', delay: 0.5 });
-at.callback(true, { status: 0, stdout: JSON.stringify({ ok: true, summary: 'Jolyne is in prison.', previous: ['雨だ…'],
-  names: [{ ja: '徐倫', reading: 'じょりん', en: 'Jolyne', kind: 'character' }], reference: 'Sushi!', referenceName: 'ENG Official',
-  analysed: 600, duration: 1400, complete: false }) });
-pending.length = 0;
-messages['jtt-toggle-line-translation']();
-while (timers.length) timers.shift()();
-pending.shift().callback(true, { status: 0 }); // systemctl start
-const withStory = JSON.parse(pending.shift().command.stdin_data);
-assert.equal(withStory.id_slot, 0, 'interactive requests never wait for the background analysis');
-assert.match(withStory.messages[0].content, /reference_translation/);
-assert.deepEqual(JSON.parse(withStory.messages[1].content), { dialogue: '寿司', story_so_far: 'Jolyne is in prison.',
-  names: ['徐倫【じょりん】 = Jolyne (character)'], previous_lines: ['雨だ…'], reference_translation: 'Sushi!' });
+const withKey = lineRequests().at(-1);
+assert.deepEqual(JSON.parse(withKey.command.stdin_data), { key: 'k1', time: 20, line: '寿司', targetLanguage: 'ru', delay: 0.5, wait: '', prepare: true, source: 'auto' });
+timers.length = 0;
+answer(withKey, { loading: true });
+pending.length = 0; flush();
+assert.equal(lineRequests().length, 1, 'asks again while the subtitle file is being read');
 pending.length = 0;
 messages['jtt-help']();
-const fresh = pending.find((item) => /\/context\/at$/.test(item.command.args.at(-1)));
+const fresh = pending.find((item) => endpoint(item) === '/context/at');
 assert.ok(fresh, 'the help panel asks for fresh analysis progress');
-fresh.callback(true, { status: 0, stdout: JSON.stringify({ ok: true, analysed: 600, duration: 1400, complete: false, referenceName: 'ENG Official' }) });
-assert.match(overlays.at(-1).data, /разобрано 10 из 23 мин · сверка: ENG Official/);
+fresh.callback(true, { status: 0, stdout: JSON.stringify({ ok: true, analysed: 600, duration: 1400, complete: false, referenceName: 'Official' }) });
+assert.match(overlays.at(-1).data, /разобрано 10 из 23 мин · сверка: Official/);
+messages['jtt-help']();
 pending.length = 0;
 subtitle('');
-assert.deepEqual(JSON.parse(JSON.stringify(properties['user-data/jtt-reading'])), {});
+// Between lines and with the mode off: the file still has its Russian track, the analysis waits for Ctrl+J.
+messages['jtt-toggle-mode'](); pending.length = 0;
+messages['jtt-help']();
+pending.find((item) => endpoint(item) === '/context/at').callback(true, { status: 0, stdout: JSON.stringify({ ok: true, analysed: 0, duration: 1400,
+  complete: false, error: '', tracks: [{ lang: 'ru', name: 'Люди' }] }) });
+assert.match(overlays.at(-1).data, /RU Люди, иначе машинный/);
+assert.match(overlays.at(-1).data, /разбор начнётся в режиме изучения \(Ctrl\+J\)/);
+messages['jtt-help'](); messages['jtt-toggle-mode'](); pending.length = 0;
 messages['jtt-save-word']();
 assert.equal(pending.length, 0);
-console.log('PASS: single-run line rendering with centred furigana; hover via mouse-pos pauses and shows the dictionary card; Anki save with audio clip + picture; auto-pause once per line; replay respects sub-delay; hover pause/resume; translation source Qwen/track/off; line translation only on 訳 click / Ctrl+↑ for that line, Alt+Shift+V for every line; Ctrl+↓ replays the line that ended up to 1 s ago; story context (summary, names, previous lines, English reference line) sent with Qwen requests on slot 0; settings saved; kanji-only readings; stale subtitle replies ignored; native shared properties; selected-word save with source/time; selection cleared between subtitles.');
+// Opening a video never starts a model; closing mpv with the mode on unloads it.
+pending.length = 0; commands.length = 0;
+events['file-loaded']();
+assert.deepEqual(pending.map((item) => item.command.args.join(' ')), ['systemctl --user start japanese-tube-tutor-bridge.service']);
+events.shutdown();
+assert.equal(commands.at(-1)[0], 'run');
+assert.match(commands.at(-1).at(-1), /\/mode$/);
+console.log('PASS: mpv plugin');

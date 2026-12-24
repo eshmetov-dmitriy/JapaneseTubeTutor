@@ -222,7 +222,7 @@
       </div>
       <div class="jtt-status-row">
         <span class="jtt-dot"></span>
-        <span class="jtt-model-status">Проверяю Qwen…</span>
+        <span class="jtt-model-status">Проверяю модель…</span>
       </div>
       <section class="jtt-current-card">
         <div class="jtt-section-label">Текущая реплика</div>
@@ -245,7 +245,7 @@
       </section>
       <section class="jtt-answer-card" hidden>
         <div class="jtt-answer-head">
-          <span class="jtt-section-label">Объяснение Qwen</span>
+          <span class="jtt-section-label">Объяснение нейросети</span>
           <span class="jtt-selected-word"></span>
         </div>
         <div class="jtt-answer-text"></div>
@@ -262,7 +262,7 @@
         <div class="jtt-nearby" tabindex="0" aria-label="Все субтитры"></div>
       </section>
       </div>
-      <footer class="jtt-footer"><kbd>A</kbd> <kbd>D</kbd> реплики · <kbd>S</kbd> повтор · наведите на слово, клик — разбор Qwen</footer>
+      <footer class="jtt-footer"><kbd>A</kbd> <kbd>D</kbd> реплики · <kbd>S</kbd> повтор · наведите на слово, клик — подробный разбор</footer>
     `;
 
     document.documentElement.append(toggle, panel);
@@ -614,7 +614,7 @@
     if (state.showRomaji && /[\u3040-\u30ff\u3400-\u9fff]/u.test(cue.text)) {
       const cached = state.readingCache.get(cue.text);
       if (cached?.ok) showReading(cached);
-      else sendMessage({ type: "jtt:reading", payload: { text: cue.text } }).then((result) => {
+      else sendMessage({ type: "jtt:reading", payload: { text: cue.text, targetLanguage: state.targetLanguage } }).then((result) => {
         if (result?.ok) {
           state.readingCache.set(cue.text, result);
           if (state.readingCache.size > 300) state.readingCache.delete(state.readingCache.keys().next().value);
@@ -765,7 +765,7 @@
     ui.answerText.classList.add("jtt-loading");
     ui.answerCard.classList.remove("jtt-answer-error");
     ui.copy.disabled = true;
-    ui.answerText.textContent = "Qwen читает контекст…";
+    ui.answerText.textContent = "Модель читает контекст…";
 
     const response = await sendMessage({
       type: "jtt:explain",
@@ -984,8 +984,8 @@
     state.modelOnline = Boolean(response?.ok);
     ui.dot.classList.toggle("jtt-dot-online", state.modelOnline);
     ui.modelStatus.textContent = state.modelOnline
-      ? "Qwen работает локально"
-      : "Qwen выключена — запустите приложение";
+      ? "Модель работает локально"
+      : "Модель выключена — запустите приложение";
   }
 
   function setCaptionMessage(message) {
@@ -1097,7 +1097,7 @@
       const text = state.cues[next]?.text;
       if (!text || state.readingCache.has(text) || !/[\u3040-\u30ff\u3400-\u9fff]/u.test(text)) continue;
       state.readingCache.set(text, null); // in flight
-      sendMessage({ type: "jtt:reading", payload: { text } }).then((result) => {
+      sendMessage({ type: "jtt:reading", payload: { text, targetLanguage: state.targetLanguage } }).then((result) => {
         state.readingCache.set(text, result?.ok ? result : { ok: false, failedAt: Date.now() });
       });
     }
@@ -1127,7 +1127,7 @@
     const stale = reading && reading.ok === false && Date.now() - reading.failedAt > 10000;
     if (/[\u3040-\u30ff\u3400-\u9fff]/u.test(cue.text) && (reading === undefined || stale)) {
       state.readingCache.set(cue.text, null);
-      sendMessage({ type: "jtt:reading", payload: { text: cue.text } }).then((result) => {
+      sendMessage({ type: "jtt:reading", payload: { text: cue.text, targetLanguage: state.targetLanguage } }).then((result) => {
         // A failure is remembered (retry after 10 s) so a stopped service is not flooded.
         state.readingCache.set(cue.text, result?.ok ? result : { ok: false, failedAt: Date.now() });
         if (result?.ok && state.cues[state.activeIndex] === cue) renderOverlay(true);
@@ -1141,7 +1141,9 @@
     }
     reading.lines.forEach((line, lineIndex) => {
       if (lineIndex) ov.line.append(el("br"));
-      groupTokens(line.tokens).forEach((group) => {
+      // Whole words from the bridge (見つけてくれたならば is one word); older services send only morphemes.
+      const groups = reading.rows?.[lineIndex] ? reading.rows[lineIndex].map(wordGroup) : groupTokens(line.tokens);
+      groups.forEach((group) => {
         if (!group.word) { ov.line.append(document.createTextNode(group.tokens.map((token) => token.surface).join(""))); return; }
         const span = el("span", "jtt-ov-word");
         group.tokens.forEach((token) => appendRuby(span, token));
@@ -1177,6 +1179,11 @@
     if (state.alwaysTranslation) { setSetting("alwaysTranslation", false); toast("Перевод под каждой репликой: выкл"); return; }
     state.revealedLine = state.revealedLine === cueKey(cue) ? "" : cueKey(cue);
     renderOverlay(true);
+  }
+
+  function wordGroup(word) {
+    const tokens = word.parts.map(([surface, reading]) => ({ surface, reading }));
+    return { word: word.kind !== "text" && word.kind !== "label", surface: word.surface, tokens, head: tokens[0], details: word };
   }
 
   // A word plus its auxiliaries/suffixes (食べ+ませ+ん) is one unit to hover.
@@ -1332,10 +1339,10 @@
     close.type = "button";
     close.title = "Закрыть (Esc)";
     actions.append(listen, explain, save, close);
-    const qwen = el("div", "jtt-ov-card-qwen");
-    qwen.hidden = true;
+    const answer = el("div", "jtt-ov-card-answer");
+    answer.hidden = true;
     const status = el("div", "jtt-ov-card-status");
-    card.append(head, meanings, qwen, actions, status);
+    card.append(head, meanings, answer, actions, status);
 
     const cueIndex = state.cues.indexOf(cue);
     const payload = { word: group.surface, context: cue.text, targetLanguage: state.targetLanguage,
@@ -1346,7 +1353,7 @@
       const text = lemmaReading || readingText;
       speakJapanese(text, listen, sendMessage({ type: "jtt:pronounce", text }));
     });
-    explain.addEventListener("click", () => explainInCard(group.surface, cue, cueIndex, qwen, explain));
+    explain.addEventListener("click", () => explainInCard(group.surface, cue, cueIndex, answer, explain));
     save.addEventListener("click", async () => {
       save.disabled = true;
       status.textContent = "Сохраняю…";
@@ -1356,7 +1363,11 @@
         : response?.error || "Не удалось сохранить слово.";
       save.disabled = false;
     });
-    if (pinned) explainInCard(group.surface, cue, cueIndex, qwen, explain);
+    if (pinned) explainInCard(group.surface, cue, cueIndex, answer, explain);
+    if (group.details) {
+      await fillWord(group.details, cue, serial, { head, meanings, payload, setReading: (text) => { lemmaReading = text; } });
+      return;
+    }
 
     const entry = await sendMessage({ type: "jtt:lookup", payload: { word: group.head.surface, context: cue.text, targetLanguage: state.targetLanguage } });
     if (serial !== state.cardSerial) return;
@@ -1372,12 +1383,39 @@
     if (!meanings.childElementCount) meanings.append(el("li", "jtt-ov-muted", "Нет в словаре — нажмите «Разобрать в контексте»"));
   }
 
+  // Dictionary and form at once, then the meaning in this very line chosen by the local model.
+  async function fillWord(word, cue, serial, card) {
+    const lemma = word.kind === "word" && word.lemma !== word.surface ? word.lemma : "";
+    card.setReading(word.reading || "");
+    if (lemma || word.kanji) {
+      card.head.append(el("span", "jtt-ov-card-lemma", [lemma && `→ ${lemma}${word.reading && word.reading !== lemma ? `【${word.reading}】` : ""}`,
+        word.kanji && word.kanji !== lemma ? `(${word.kanji})` : ""].filter(Boolean).join(" ")));
+    }
+    const draw = (details, pending) => {
+      card.meanings.replaceChildren();
+      if (details.meaning) card.meanings.append(el("li", "jtt-ov-card-here", details.meaning));
+      if (details.dictionary) card.meanings.append(el("li", details.meaning ? "jtt-ov-muted" : "", details.dictionary));
+      (details.notes || []).forEach((note) => card.meanings.append(el("li", "jtt-ov-card-form", note)));
+      if (pending) card.meanings.append(el("li", "jtt-ov-muted", "Значение в этой реплике…"));
+      if (!card.meanings.childElementCount) card.meanings.append(el("li", "jtt-ov-muted", "Нет в словаре — нажмите «Разобрать в контексте»"));
+      card.payload.meaning = [details.meaning, details.dictionary].filter(Boolean).join("\n");
+    };
+    const ask = word.kind === "word" && !word.meaning && Boolean(word.dictionary);
+    draw(word, ask);
+    if (!ask) return;
+    const known = state.translationCues.length ? translationFor(cue) : ""; // a hint for the model
+    const result = await sendMessage({ type: "jtt:line", payload: { line: cue.text, targetLanguage: state.targetLanguage, translation: known } });
+    if (serial !== state.cardSerial) return;
+    const same = result?.ok ? result.rows.flat().find((item) => item.surface === word.surface && item.lemma === word.lemma) : null;
+    draw(same || word, false);
+  }
+
   async function explainInCard(selected, cue, cueIndex, target, button) {
     const serial = state.cardSerial;
     button.disabled = true;
     target.hidden = false;
     target.classList.add("jtt-loading");
-    target.textContent = "Qwen читает контекст…";
+    target.textContent = "Модель читает контекст…";
     const response = await sendMessage({ type: "jtt:explain", payload: {
       selected, targetLanguage: state.targetLanguage, current: cue.text, videoTitle: state.title,
       channelName: state.channelName, channelId: state.channelId, description: state.description.slice(0, 1200),

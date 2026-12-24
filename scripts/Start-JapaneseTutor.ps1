@@ -5,7 +5,7 @@ $llmDirectory = Join-Path $packageRoot 'runtime\llama'
 $serverPath = Join-Path $llmDirectory 'llama-server.exe'
 $bundledModelPath = Join-Path $packageRoot 'models\qwen2.5-3b-instruct-q4_k_m.gguf'
 $modelPath = $bundledModelPath
-$port = 18137
+$port = 18139
 $apiKey = 'jtt-local-only-7d1a26'
 $runtimeDirectory = Join-Path $packageRoot 'runtime\state'
 $pidPath = Join-Path $runtimeDirectory 'server.pid'
@@ -37,7 +37,7 @@ try {
     if (-not $alreadyRunning) {
         $arguments = @(
             '-m', $modelPath,
-            '--alias', 'qwen-local',
+            '--alias', 'jtt-local',
             '--host', '127.0.0.1',
             '--port', "$port",
             '--ctx-size', '4096',

@@ -34,18 +34,18 @@ function jttLocalTranslation(context, target, selection, word) {
     (selection
       ? "Return only a JSON object with string keys word, phrase, explanation, line. word: give the direct translation of hovered_word in this dialogue, even if it is part of a longer expression. Translate it into the requested language, never echo the Japanese as its meaning. For a particle or suffix without its own translation, state its grammatical role. phrase: find the smallest meaningful multiword expression containing hovered_word, using selection as a hint. Give the original expression and its direct translation together, separated by an em dash. Use an empty string when there is no meaningful combination. explanation: one short note about the meaning in context. line: translate the full dialogue. Do not invent a missing noun."
       : "Return only the natural translation of the complete line.");
-  var body = { model: "qwen-local", temperature: 0, max_tokens: selection ? 280 : 110, stream: false,
+  var body = { model: "jtt-local", temperature: 0, max_tokens: selection ? 280 : 110, stream: false,
     messages: [{ role: "system", content: instruction }, { role: "user", content: JSON.stringify({
       dialogue: context.slice(0, 1800), selection: selection ? selection.slice(0, 250) : undefined,
       hovered_word: word ? word.slice(0, 250) : undefined
     }) }] };
   var promise = new Promise(function (resolve) {
-    mp.command_native_async({ name: "subprocess", args: ["systemctl", "--user", "start", "japanese-tube-tutor.service"],
+    mp.command_native_async({ name: "subprocess", args: ["systemctl", "--user", "start", "japanese-tube-tutor-model.service"],
       playback_only: false, capture_stderr: true }, function () {
       mp.command_native_async({ name: "subprocess", args: ["curl", "--silent", "--show-error", "--fail",
         "--retry", "3", "--retry-connrefused", "--retry-max-time", "14", "--max-time", "20",
         "-H", "Authorization: Bearer jtt-local-only-7d1a26", "-H", "Content-Type: application/json",
-        "--data-binary", "@-", "http://127.0.0.1:18137/v1/chat/completions"],
+        "--data-binary", "@-", "http://127.0.0.1:18139/v1/chat/completions"],
         stdin_data: JSON.stringify(body), capture_stdout: true, capture_stderr: true }, function (success, response) {
         var answer = "";
         try {
@@ -61,7 +61,7 @@ function jttLocalTranslation(context, target, selection, word) {
   if (keys.length > 256) delete jttLineCache[keys[0]];
   return promise;
 }
-// Instant offline JMdict entry from the local readings service (no Qwen, no GPU).
+// Instant offline JMdict entry from the local readings service (no model, no GPU).
 function jttDictionary(word, context, target) {
   return new Promise(function (resolve) {
     mp.command_native_async({ name: "subprocess", args: ["curl", "--silent", "--fail", "--max-time", "3",
@@ -103,7 +103,7 @@ function jttFinishCard(serial, value) {
   jttShowCard(jttCard);
 }
 function jttUnavailable(target) {
-  return target === "ru" ? "Локальная Qwen недоступна" : "Local Qwen is unavailable";
+  return target === "ru" ? "Локальная модель недоступна" : "The local model is unavailable";
 }
 function jttTranslateLine(text, target) {
   target = target || jttTarget();
@@ -197,7 +197,7 @@ function jttTranslateSelection(selection, context, target, word) {
     try { result = JSON.parse(answer.replace(/^```(?:json)?\s*|\s*```$/gi, "")); } catch (_) {}
     var ru = target === "ru";
     if (!result || typeof result.word !== "string" || !result.word.trim()) {
-      return { detail: [answer ? (ru ? "Qwen не вернула перевод слова" : "Qwen did not return a word translation") : jttUnavailable(target)], meaning: "" };
+      return { detail: [answer ? (ru ? "Модель не вернула перевод слова" : "The model did not return a word translation") : jttUnavailable(target)], meaning: "" };
     }
     var detail = [(ru ? "Слово: " : "Word: ") + word + " — " + result.word];
     if (result.phrase) detail.push((ru ? "Связка: " : "Phrase: ") + result.phrase);
@@ -392,7 +392,7 @@ function jttCardView(props) {
   if (card.lemma) head += "   → " + card.lemma + (card.lemmaReading && card.lemmaReading !== card.lemma ? " 【" + card.lemmaReading + "】" : "");
   var rows = [[head, big, "#7FE6FF00"]];
   if (card.translation) rows.push([card.translation, body, "#FFFFFF00"]);
-  else if (card.status === "loading") rows.push([ru ? "Qwen переводит…" : "Qwen is translating…", small, "#B0B0B000"]);
+  else if (card.status === "loading") rows.push([ru ? "Перевожу…" : "Translating…", small, "#B0B0B000"]);
   if (card.dictionary) rows.push([(ru ? "Словарь: " : "Dictionary: ") + card.dictionary, small, "#D0D0D000"]);
   if (card.phrase) rows.push([(ru ? "Связка: " : "Phrase: ") + card.phrase, body, "#FFE08000"]);
   if (card.note) rows.push([card.note, small, "#C8C8C800"]);

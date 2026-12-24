@@ -1,4 +1,4 @@
-const LOCAL_API = "http://127.0.0.1:18137";
+const LOCAL_API = "http://127.0.0.1:18139";
 const LOCAL_API_KEY = "jtt-local-only-7d1a26";
 const DICTIONARY_SHARDS = 64;
 const dictionaryCache = new Map();
@@ -22,6 +22,13 @@ async function fetchWithTimeout(resource, options = {}, timeoutMs = 4000) {
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "jtt:reading" || message?.type === "jtt:save-word") {
     readingRequest(message.type === "jtt:reading" ? "/romanize" : "/vocabulary", message.payload)
+      .then(sendResponse)
+      .catch((error) => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
+  if (message?.type === "jtt:line") {
+    // Meanings of the words in this very line: the local model chooses among dictionary senses.
+    readingRequest("/line", { time: 0, ...message.payload, wait: "words" }, 45000)
       .then(sendResponse)
       .catch((error) => sendResponse({ ok: false, error: error.message }));
     return true;
@@ -53,7 +60,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message?.type === "jtt:explain") {
-    explainWithQwen(message.payload)
+    explainWithModel(message.payload)
       .then((result) => sendResponse({ ok: true, ...result }))
       .catch((error) => sendResponse({ ok: false, error: friendlyError(error) }));
     return true;
@@ -67,13 +74,13 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 });
 
-async function readingRequest(endpoint, payload) {
+async function readingRequest(endpoint, payload, timeoutMs = 6000) {
   try {
     const response = await fetchWithTimeout(`http://127.0.0.1:18138${endpoint}`, {
       method: "POST",
       headers: { Authorization: "Bearer jtt-reading-local-v1", "Content-Type": "application/json" },
       body: JSON.stringify(payload || {})
-    }, 6000);
+    }, timeoutMs);
     const result = await response.json();
     if (!response.ok || !result.ok) throw new Error(result.error || "Ошибка локального сервиса чтений.");
     return result;
@@ -196,11 +203,11 @@ async function checkHealth() {
     headers: { Authorization: `Bearer ${LOCAL_API_KEY}` }
   });
   if (!response.ok) {
-    throw new Error("Локальная Qwen пока не запущена.");
+    throw new Error("Локальная модель пока не запущена.");
   }
 }
 
-async function legacyExplainWithQwen(payload = {}) {
+async function legacyExplainWithModel(payload = {}) {
   const selected = String(payload.selected || "вся реплика").trim();
   const current = String(payload.current || "").trim();
   const before = cleanLines(payload.before);
@@ -246,7 +253,7 @@ async function legacyExplainWithQwen(payload = {}) {
         Authorization: `Bearer ${LOCAL_API_KEY}`
       },
       body: JSON.stringify({
-        model: "qwen-local",
+        model: "jtt-local",
         messages: [
           { role: "system", content: system },
           { role: "user", content: user }
@@ -259,7 +266,7 @@ async function legacyExplainWithQwen(payload = {}) {
     });
   } catch (_error) {
     return {
-      text: "Qwen недоступна. Словарные данные ниже всё равно можно использовать. Запустите файл «Запустить Japanese Tube Tutor.cmd» для разбора контекста.",
+      text: "Модель недоступна. Словарные данные ниже всё равно можно использовать. Запустите файл «Запустить Japanese Tube Tutor.cmd» для разбора контекста.",
       dictionary,
       modelError: true
     };
@@ -267,19 +274,19 @@ async function legacyExplainWithQwen(payload = {}) {
 
   if (!response.ok) {
     return {
-      text: `Qwen вернула ошибку ${response.status}. Словарь продолжает работать локально.`,
+      text: `Модель вернула ошибку ${response.status}. Словарь продолжает работать локально.`,
       dictionary,
       modelError: true
     };
   }
 
-  const data = await parseJsonResponse(response, "Qwen вернула пустой ответ.");
+  const data = await parseJsonResponse(response, "Модель вернула пустой ответ.");
   const text = data?.choices?.[0]?.message?.content?.trim();
-  if (!text) return { text: "Qwen не вернула пояснение, но словарная статья доступна ниже.", dictionary, modelError: true };
+  if (!text) return { text: "Модель не вернула пояснение, но словарная статья доступна ниже.", dictionary, modelError: true };
   return { text, dictionary, modelError: false };
 }
 
-async function legacyContextExplainWithQwen(payload = {}) {
+async function legacyContextExplainWithModel(payload = {}) {
   const selected = String(payload.selected || "вся реплика").trim();
   const current = String(payload.current || "").trim();
   const before = cleanLines(payload.before);
@@ -314,7 +321,7 @@ async function legacyContextExplainWithQwen(payload = {}) {
         Authorization: `Bearer ${LOCAL_API_KEY}`
       },
       body: JSON.stringify({
-        model: "qwen-local",
+        model: "jtt-local",
         messages: [
           { role: "system", content: system },
           { role: "user", content: user }
@@ -327,7 +334,7 @@ async function legacyContextExplainWithQwen(payload = {}) {
     });
   } catch (_error) {
     return {
-      text: "Qwen недоступна. Словарь всё равно работает; запустите приложение для выбора значения по контексту.",
+      text: "Модель недоступна. Словарь всё равно работает; запустите приложение для выбора значения по контексту.",
       dictionary,
       modelError: true
     };
@@ -335,13 +342,13 @@ async function legacyContextExplainWithQwen(payload = {}) {
 
   if (!response.ok) {
     return {
-      text: `Qwen вернула ошибку ${response.status}. Офлайн-словарь продолжает работать.`,
+      text: `Модель вернула ошибку ${response.status}. Офлайн-словарь продолжает работать.`,
       dictionary,
       modelError: true
     };
   }
 
-  const data = await parseJsonResponse(response, "Qwen вернула пустой ответ.");
+  const data = await parseJsonResponse(response, "Модель вернула пустой ответ.");
   const raw = data?.choices?.[0]?.message?.content?.trim() || "";
   return {
     text: formatContextResult(raw, dictionary),
@@ -364,19 +371,19 @@ function formatContextResult(raw, dictionary) {
 
   if (chosen) {
     const meanings = chosen.russian.length ? chosen.russian : chosen.english;
-    lines.push("Qwen сравнила словарные статьи с соседними репликами.");
+    lines.push("Модель сравнила словарные статьи с соседними репликами.");
     lines.push(`Подходящее значение: ${meanings.slice(0, 3).join("; ")}`);
     lines.push(`Выбранная статья: ${chosen.word}${chosen.readings.length ? `【${chosen.readings[0]}】` : ""}`);
   } else {
     lines.push("Точной словарной статьи нет; смысл определён по реплике и окружающему контексту.");
   }
 
-  if (translation) lines.push(`Черновой перевод реплики Qwen (английский): ${translation}`);
-  if (!raw) lines.push("Qwen не вернула контекстный разбор.");
+  if (translation) lines.push(`Черновой перевод реплики (английский): ${translation}`);
+  if (!raw) lines.push("Модель не вернула контекстный разбор.");
   return lines.join("\n");
 }
 
-async function explainWithQwen(payload = {}) {
+async function explainWithModel(payload = {}) {
   const targetLanguage = payload.targetLanguage === "ru" ? "ru" : "en";
   const selected = String(payload.selected || "вся реплика").trim();
   const current = String(payload.current || "").trim();
@@ -467,9 +474,9 @@ async function explainWithQwen(payload = {}) {
       ].filter(Boolean).join("\n");
 
   try {
-    const rawAnalysis = await callLocalQwen(tutorPrompt, wholeLine ? 280 : 360);
+    const rawAnalysis = await callLocalModel(tutorPrompt, wholeLine ? 280 : 360);
     let analysis = targetLanguage === "en" ? cleanEnglishTutorAnalysis(rawAnalysis) : cleanTutorAnalysis(rawAnalysis);
-    if (!analysis) throw new Error("Qwen не вернула разбор на выбранном языке.");
+    if (!analysis) throw new Error("Модель не вернула разбор на выбранном языке.");
     const translationHeader = targetLanguage === "en" ? "TRANSLATION" : "ЕСТЕСТВЕННЫЙ ПЕРЕВОД";
     if (wholeLine && googleHint && !new RegExp(`^${translationHeader}\\s*:`, "mi").test(analysis)) {
       analysis = `${translationHeader}: ${googleHint}\n${analysis}`;
@@ -493,8 +500,8 @@ async function explainWithQwen(payload = {}) {
         googleHint ? `${targetLanguage === "en" ? "Fallback translation" : "Резервный перевод всей реплики"}: ${googleHint}` : "",
         fallbackDictionarySummary(dictionary, wholeLine, targetLanguage),
         targetLanguage === "en"
-          ? "Qwen is unavailable. Start Japanese Tube Tutor and try again."
-          : "Контекстный разбор Qwen сейчас недоступен. Запустите Japanese Tube Tutor и повторите попытку."
+          ? "The local model is unavailable. Start Japanese Tube Tutor and try again."
+          : "Контекстный разбор сейчас недоступен. Запустите Japanese Tube Tutor и повторите попытку."
       ].filter(Boolean).join("\n"),
       targetLanguage,
       dictionary,
@@ -592,7 +599,7 @@ function fallbackDictionarySummary(entries, wholeLine, targetLanguage = "ru") {
   return lines.length ? `${targetLanguage === "en" ? "Dictionary hints (not a contextual translation)" : "Словарные подсказки (это не готовый контекстный перевод)"}:\n${lines.join("\n")}` : "";
 }
 
-async function callLocalQwen(prompt, maxTokens) {
+async function callLocalModel(prompt, maxTokens) {
   const response = await fetch(`${LOCAL_API}/v1/chat/completions`, {
     method: "POST",
     headers: {
@@ -600,7 +607,7 @@ async function callLocalQwen(prompt, maxTokens) {
       Authorization: `Bearer ${LOCAL_API_KEY}`
     },
     body: JSON.stringify({
-      model: "qwen-local",
+      model: "jtt-local",
       messages: [{ role: "user", content: prompt }],
       temperature: 0,
       top_p: 0.8,
@@ -608,14 +615,14 @@ async function callLocalQwen(prompt, maxTokens) {
       stream: false
     })
   });
-  if (!response.ok) throw new Error(`Qwen error ${response.status}`);
+  if (!response.ok) throw new Error(`Model error ${response.status}`);
   const rawText = await response.text();
-  if (!rawText.trim()) throw new Error("Qwen вернула пустой ответ.");
+  if (!rawText.trim()) throw new Error("Модель вернула пустой ответ.");
   let data;
   try {
     data = JSON.parse(rawText);
   } catch (_error) {
-    throw new Error("Qwen вернула повреждённый ответ.");
+    throw new Error("Модель вернула повреждённый ответ.");
   }
   return data?.choices?.[0]?.message?.content?.trim() || "";
 }
@@ -648,12 +655,12 @@ function formatReliableContextResult(choiceRaw, translationRaw, senses) {
     lines.push(`Значение здесь: ${chosen.russian}`);
     lines.push(`Слово и чтение: ${chosen.entry.word}${chosen.entry.readings.length ? `【${chosen.entry.readings[0]}】` : ""}`);
     lines.push(validChoice && senses.length > 1
-      ? "Qwen выбрала это значение по текущей и соседним репликам."
+      ? "Модель выбрала это значение по текущей и соседним репликам."
       : "Для этого слова найдено одно основное словарное значение.");
   } else {
     lines.push("Точной словарной статьи нет; смысл определён по реплике и окружающему контексту.");
   }
-  if (translation) lines.push(`Черновой перевод реплики Qwen: ${translation}`);
+  if (translation) lines.push(`Черновой перевод реплики: ${translation}`);
   return lines.join("\n");
 }
 

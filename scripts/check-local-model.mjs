@@ -8,7 +8,7 @@ const context = vm.createContext({
   chrome: { runtime: { onMessage: { addListener() {} }, getURL: name => 'file://' + root + '/extension/' + name } },
   fetch: async (url, options) => {
     if (String(url).startsWith('file:')) return new Response(await fs.readFile(new URL(url)));
-    if (!String(url).startsWith('http://127.0.0.1:18137/')) throw new Error('Testing local model without external translation hints');
+    if (!String(url).startsWith('http://127.0.0.1:18139/')) throw new Error('Testing local model without external translation hints');
     return fetch(url, options);
   },
   Response, URL, AbortController, setTimeout, clearTimeout
@@ -17,7 +17,7 @@ vm.runInContext(await fs.readFile(path.join(root, 'extension/background.js'), 'u
 const results = [];
 for (const [selected, targetLanguage] of [['食べる', 'en'], ['вся реплика', 'en'], ['вся реплика', 'ru']]) {
   const start = Date.now();
-  const result = await vm.runInContext(`explainWithQwen(${JSON.stringify({
+  const result = await vm.runInContext(`explainWithModel(${JSON.stringify({
     selected, targetLanguage, current: '今日は友達と寿司を食べる。', before: ['今日は何をするの？'], after: ['楽しみです。']
   })})`, context);
   assert.equal(result.modelError, false, result.text);
