@@ -63,7 +63,10 @@ class WordTests(unittest.TestCase):
         return [w["surface"] for w in self.words.line(line, names) if w["kind"] not in ("text", "label")]
 
     def one(self, line, surface):
-        return next(w for w in self.words.line(line) if w["surface"] == surface)
+        words = self.words.line(line)
+        found = next((w for w in words if w["surface"] == surface), None)
+        self.assertTrue(found, f'no {surface} in {"|".join(w["surface"] for w in words)}')
+        return found
 
     def test_whole_words_and_forms(self):
         for line, surface, lemma, forms in (
@@ -87,6 +90,74 @@ class WordTests(unittest.TestCase):
             word = self.one(line, surface)
             self.assertEqual((word["lemma"], word["forms"]), (lemma, forms), line)
         self.assertEqual(form_notes(["neg", "past"], True), ["отрицание «не»", "прошедшее время"])
+
+    def test_forms_of_living_speech(self):
+        """What Janome, made for written Japanese, cuts wrongly or takes for another word."""
+        for line, surface, lemma, forms in (
+                ("私の父親は死んだ", "死んだ", "死ぬ", ["past"]),
+                ("それを読んだら", "読んだら", "読む", ["tara"]),
+                ("センサーにつないだ！", "つないだ", "つなぐ", ["past"]),
+                ("怖いに決まってますよ", "決まってます", "決まる", ["progress", "polite"]),
+                ("貝類は入ってません", "入ってません", "入る", ["progress", "polite", "neg"]),
+                ("何も見てねえのか！", "見てねえ", "見る", ["progress", "slang_nai"]),
+                ("心配はいらない", "いらない", "いる", ["neg"]),
+                ("それはいりません", "いりません", "いる", ["polite", "neg"]),
+                ("両手を出せ", "出せ", "出す", ["imperative"]),
+                ("待て まあよい", "待て", "待つ", ["imperative"]),
+                ("はっきり言え", "言え", "言う", ["imperative"]),
+                ("その位置に立て", "立て", "立つ", ["imperative"]),
+                ("話せばわかる", "話せば", "話す", ["ba"]),
+                ("今夜は来まい", "来まい", "来る", ["mai"]),
+                ("野郎 来やがった", "来やがった", "来る", ["yagaru", "past"]),
+                ("待ちやがれ！", "待ちやがれ", "待つ", ["yagaru", "imperative"]),
+                ("何を言いやがる", "言いやがる", "言う", ["yagaru"]),
+                ("ところが変わってやがんだ", "変わってやが", "変わる", ["progress", "yagaru"]),
+                ("今 この前を歩いてった！", "歩いてった", "歩く", ["iku", "past"]),
+                ("言いてえのか！", "言いてえ", "言う", ["want"]),
+                ("触れてはならない！", "触れてはならない", "触れる", ["mustnot"]),
+                ("期待しちゃダメだ", "期待しちゃダメ", "期待", ["suru", "mustnot"]),
+                ("吸わなくちゃあならない", "吸わなくちゃあならない", "吸う", ["must"]),
+                ("さっき言ったろう", "言ったろう", "言う", ["past", "darou"]),
+                ("無数にいたんだ！", "いた", "いる", ["past"]),
+                ("ボールに触らないで！", "触らないで", "触る", ["naide"])):
+            word = self.one(line, surface)
+            self.assertEqual((word["lemma"], word["forms"]), (lemma, forms), line)
+
+    def test_the_word_that_is_meant(self):
+        for line, surface, meaning in (
+                ("うそだ！", "うそ", "lie"), ("こわいよ", "こわい", "scary"), ("いつか会おう", "いつか", "sometime"), ("すっかりなんだよ", "なん", "what"),
+                ("心配はいらない", "いらない", "to be needed"), ("ここにいれば", "いれば", "to be"), ("いやな奴だ", "いや", "disagreeable"), ("いや 違う", "いや", "no"),
+                ("いやな奴だ", "奴", "fellow"), ("ほう そうか", "ほう", "oh, I see"), ("ほれ 来たぜ", "ほれ", "look"), ("ムカつくんだよ", "ムカつく", "to feel irritated"),
+                ("ヤバいんだよ", "ヤバい", "dangerous"), ("水の中へ潜って！", "潜って", "to dive"), ("泣くな", "泣く", "to cry"), ("それは違う", "違う", "to differ"),
+                ("空が青い", "空", "sky"), ("シールを貼る", "貼る", "to stick"), ("まだ早いよ", "早い", "early"), ("連れてってくれ", "連れてってくれ", "to take with one"),
+                ("決して忘れない", "決して", "(not) ever"), ("道が込んでいます", "込んでいます", "to be crowded"), ("いいぞ 爺さん", "爺さん", "male senior"), ("旅行のまえに調べる", "まえ", "in front"),
+                ("気をつけてください", "気をつけてください", "to be careful"), ("どうやって行きますか", "どうやって", "how")):
+            word = self.one(line, surface)
+            self.assertTrue((word.get("fixed") or word["en"])[0].startswith(meaning), (line, word.get("fixed") or word["en"][0]))
+
+    def test_cries_are_not_verbs(self):
+        for line in ("ぐっ…", "おーーーっ！", "うう… うう…", "（囚人）うがっ"):
+            self.assertEqual([w["surface"] for w in self.words.line(line) if w["kind"] not in ("text", "label")], [], line)
+        self.assertEqual([self.one(line, line[:2])["fixed"][0] for line in ("うっ…", "ひっ！", "なっ！")], ["ugh", "eek!", "wha…"])
+        self.assertEqual(self.one("おおっ！", "おおっ")["pos"][0], "interjection")
+        self.assertEqual(self.one("傷を埋めてやっから", "埋めてやっ")["lemma"], "埋める", "やる before a particle is still a verb")
+
+    def test_roles_of_particles(self):
+        role = lambda line, surface: next(w["en"][0] for w in self.words.line(line) if w["surface"] == surface and w["kind"] == "grammar")
+        self.assertIn("links a description", role("当人は好きなんですよ", "な"))
+        self.assertIn("don't", role("泣くな", "な"))
+        self.assertIn("adverb", role("ひどく迷惑そうに言う", "に"))
+        self.assertIn("to / at", role("学校に行く", "に"))
+        self.assertIn("had better", role("帰ったほうがいい", "ほうがいい"))
+        self.assertIn("address", role("田宮君だって", "君"))
+        self.assertIn("I'm telling you", role("飛びたいよーっ！", "よー"))
+
+    def test_reading_of_the_form(self):
+        first = lambda line, surface: self.one(line, surface)["parts"][0][1]
+        self.assertEqual([first(*pair) for pair in (("ここへ来た", "来た"), ("誰も来ない", "来ない"), ("早く来い", "来い"), ("ここに来れた", "来れた"), ("明日来る", "来る"))],
+                         ["き", "こ", "こい", "これ", "くる"])
+        self.assertEqual(self.one("ここへ来た", "来た")["reading"], "くる", "the dictionary form")
+        self.assertEqual((first("水の中へ潜って", "潜って"), first("腹 空いたから飯食わせろ", "空いた"), first("（弁護士）君は", "君")), ("もぐっ", "すい", "きみ"))
 
     def test_expressions_and_grammar(self):
         self.assertEqual(self.split("あれこれ考えてもしょうがない"), ["あれこれ", "考えても", "しょうがない"])
@@ -116,6 +187,15 @@ class WordTests(unittest.TestCase):
         self.assertEqual((name["surface"], name["spelling"]), ("徐倫", "Джолин"))
         for line in ("（女囚Ａ）何なんだよ？", "１つの物が２つになる！", "🙂 えっ…", ""):
             self.assertEqual("".join(w["surface"] for w in self.words.line(line)), line, "nothing is lost")
+
+    def test_sound_notes_are_lines(self):
+        kinds = lambda text: [[(w["surface"], w["kind"]) for w in row if w["kind"] != "text"] for row in self.words.rows(text)]
+        self.assertEqual(kinds("（銃声）"), [[("銃声", "word")]])
+        self.assertEqual(self.words.rows("（銃声）")[0][1]["parts"], [["銃声", "じゅうせい"]], "with furigana")
+        self.assertEqual(kinds("\u200e（足音）\u200e"), [[("足音", "word")]], "direction marks say nothing")
+        self.assertEqual(kinds("（徐倫）\n雨だ"), [[("（徐倫）", "label")], [("雨", "word"), ("だ", "grammar")]], "who speaks, on a row of its own")
+        self.assertEqual(kinds("（プッチ）11…"), [[("（プッチ）", "label")]], "a number is said too")
+        self.assertEqual(kinds("（徐倫）…"), [[("（徐倫）", "label")]], "somebody is silent")
 
     def test_russian_glosses(self):
         entry = {"ru": ["1) рука, руки; лапа", "{～にする} брать в руки", "а) трогать, прикасаться", "2) (перен.) почерк", "(см.) て"]}
@@ -235,6 +315,24 @@ class LineTests(unittest.TestCase):
         self.assertEqual(self.model.requests, [], "nothing is asked of the model")
         self.assertFalse(result["ready"]["words"])
 
+    def test_a_line_the_model_cannot_translate_is_asked_once(self):
+        self.model.ask = lambda messages, *_: self.model.requests.append(messages) or "銃声"
+        for _ in range(3):
+            result = self.lines.at("k", 13.0, "剥がすと…", "ru", wait="line", prepare=True)
+        self.assertEqual((result["model"], result["ready"]["line"]), ("", True), "the player is told that it is done")
+        self.assertEqual(len(self.model.requests), 2, "with the previous lines and without them")
+
+    def test_meanings_stay_with_their_words(self):
+        """A name found later is one word instead of two: the meanings must not move to the neighbours."""
+        self.story.cues[2]["text"] = "黒川先生が笑う"
+        self.lines.at("k", 16.0, "黒川先生が笑う", "ru", wait="words")
+        self.lines.store(self.story, "ru")["16.00|黒川先生が笑う"]["words"] = {place: place for place in
+                                                                  ("黒川|1", "先生|1", "笑う|1")}
+        self.story.entries = [{"ja": "黒川先生", "kind": "character", "since": 1.0}]
+        words = self.lines.at("k", 16.0, "黒川先生が笑う", "ru")["rows"][0]
+        self.assertEqual([(w["surface"], w["kind"]) for w in words], [("黒川先生", "name"), ("が", "grammar"), ("笑う", "word")])
+        self.assertEqual(words[2]["meaning"], "笑う|1")
+
     def test_meanings_use_the_human_translation(self):
         result = self.lines.at("k", 10.0, "雨が降る", "ru", wait="words")
         self.assertIn("Перевод: Идёт дождь.", self.model.requests[0][0])
@@ -299,6 +397,53 @@ class LineTests(unittest.TestCase):
         self.assertEqual(model.events, ["start", "stop"])
         self.assertTrue(self.stories.hold() and lines.playing is None)
 
+    def test_a_crashed_player_does_not_leave_the_mode_on(self):
+        self.lines.at("k", 10.0, "雨が降る", "ru", prepare=True)
+        self.assertTrue(self.lines.studying and self.lines.playing)
+        self.lines.at("k", 10.0, "雨が降る", "ru")
+        self.assertTrue(self.lines.studying, "the browser says nothing about the mode")
+        self.lines.at("k", 10.0, "雨が降る", "ru", prepare=False)
+        self.assertFalse(self.lines.studying or self.lines.playing, "another player, without the mode")
+
+    def test_only_the_study_mode_starts_the_model(self):
+        import jtt_lines
+        commands, running = [], []
+
+        class Systemctl:
+            returncode = 1
+
+        def run(args, **_):
+            commands.append(args[2])
+            if args[2] == "start":
+                running.append(True)
+            return Systemctl()
+
+        def post(data):
+            if not running:
+                raise ConnectionRefusedError("connection refused")
+            return "1. смысл"
+        model = jtt_lines.Model(1, "test.service")
+        lines = Lines(self.stories, self.lines.words, model, None)
+        lines.next_task = lambda: None
+        original, open_url = jtt_lines.subprocess.run, jtt_lines.urllib.request.urlopen
+        jtt_lines.subprocess.run, model.post = run, post
+        jtt_lines.urllib.request.urlopen = lambda *_, **__: open("/dev/null")
+        try:
+            result = lines.at("", 0, "寒いね", "ru", wait="words")
+            self.assertEqual((commands, result["error"]), ([], "the local model is not running"), "a word under the mouse on YouTube")
+            self.assertTrue(result["rows"][0][0]["dictionary"], "the dictionary is there without it")
+            result = lines.at("", 0, "寒いね", "ru", wait="words", prepare=True)
+            self.assertEqual((commands, result["error"]), (["is-active", "start"], ""))
+            running.clear()
+            lines.mode(False)
+            time.sleep(0.05)
+            commands.clear()
+            with self.assertRaises(OSError):
+                model.ask([], 1)
+            self.assertNotIn("start", commands, "an answer that is late does not bring the model back")
+        finally:
+            jtt_lines.subprocess.run, jtt_lines.urllib.request.urlopen = original, open_url
+
     def test_model_failure_is_reported(self):
         def broken(*_):
             raise OSError("connection refused")
@@ -315,13 +460,33 @@ class LineTests(unittest.TestCase):
         self.assertIn("雨だ", self.model.requests[-1][0])
         self.assertEqual(result["human"], {})
 
+    def test_the_same_words_in_another_video(self):
+        ask = lambda translation: self.lines.at("", 0, "かけて", "ru", wait="words", translation=translation)
+        ask("Позвони.")
+        ask("Позвони.")
+        self.assertEqual(len(self.model.requests), 1)
+        ask("Надень!")
+        self.assertIn("Перевод: Надень!", self.model.requests[-1][0])
+        self.assertEqual(len(self.model.requests), 2)
+
     def test_answers_are_cleaned(self):
         self.assertEqual(jtt_translate.clean_line("Перевод: «Привет!»\nпояснение", "ru"), "Привет!")
         self.assertEqual(jtt_translate.clean_line("(Эрмес) Стой!", "ru"), "Стой!")
+        self.assertEqual(jtt_translate.clean_line("(Выстрел)", "ru"), "(Выстрел)", "the translation of （銃声）")
+        self.assertEqual(jtt_translate.clean_line("(Крик Эルメса)", "ru"), "(Крик Эрумэса)", "a name whose spelling is not known")
+        self.assertEqual(jtt_translate.clean_line('"Привет!"', "ru"), "Привет!")
+        self.assertEqual(jtt_translate.clean_line('"Да", — сказал он "нет"', "ru"), '"Да", — сказал он "нет"')
         self.assertEqual(jtt_translate.clean_line("これは", "ru"), "")
         self.assertEqual(jtt_translate.clean_line("Hello", "ru"), "")
         words = self.lines.words.line("雨が降る")
         self.assertEqual(jtt_translate.parse_words("1. 雨 — дождь\n2. to fall\n9. лишнее", words, "ru"), {0: "дождь"})
+        self.assertEqual(jtt_translate.parse_words("1.\n2. падать", words, "ru"), {}, "an empty answer does not get the next one")
+
+    def test_who_speaks(self):
+        self.assertEqual(jtt_translate.spoken("（徐倫）雨だ"), ("雨だ", "徐倫"))
+        self.assertEqual(jtt_translate.spoken("汚(きたね)え！"), ("汚え！", ""), "a reading is not a speaker")
+        self.assertEqual(jtt_translate.spoken("\u200e（銃声）"), ("（銃声）", ""))
+        self.assertNotIn("говорит", jtt_translate.line_request("DISC(ディスク)だ", "ru")[1]["content"])
 
 
 if __name__ == "__main__":

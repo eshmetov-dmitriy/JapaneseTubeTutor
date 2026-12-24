@@ -32,6 +32,7 @@ const mp = {
   set_property(name, value) { properties[name] = value; },
   set_property_bool(name, value) { properties[name] = value; },
   set_property_native(name, value) { properties[name] = value; },
+  set_property_number(name, value) { properties[name] = value; },
   observe_property(name, type, callback) { observers[name] = callback; },
   register_script_message(name, callback) { messages[name] = callback; },
   register_event(name, callback) { events[name] = callback; },
@@ -287,7 +288,7 @@ properties['sub-start'] = 20; properties['sub-end'] = 22; properties['time-pos']
 subtitle('寿司');
 const withKey = lineRequests().at(-1);
 assert.deepEqual(JSON.parse(withKey.command.stdin_data), { key: 'k1', time: 20, line: '寿司', targetLanguage: 'ru', delay: 0.5, wait: '', prepare: true, source: 'auto' });
-timers.length = 0;
+flush();
 answer(withKey, { loading: true });
 pending.length = 0; flush();
 assert.equal(lineRequests().length, 1, 'asks again while the subtitle file is being read');
@@ -310,6 +311,77 @@ assert.match(overlays.at(-1).data, /разбор начнётся в режим�
 messages['jtt-help'](); messages['jtt-toggle-mode'](); pending.length = 0;
 messages['jtt-save-word']();
 assert.equal(pending.length, 0);
+// After Alt+S the lines have other times: the file is opened anew, or people's translations would be lost until the next start.
+properties['current-tracks/sub/external-filename'] = '/tmp/lesson.ja.srt';
+messages['jtt-sync-subs']();
+pending.pop().callback(true, { status: 0, stdout: JSON.stringify({ ok: true, shift: 2, reference: 'rus' }) });
+assert.deepEqual(commands.at(-1), ['sub-reload']);
+const again = pending.pop();
+assert.equal(endpoint(again), '/context/open');
+// The service that does not answer at once is asked again; an answer for a file that is not open any more is not taken.
+flush();
+again.callback(true, { status: 7 }); flush();
+const retry = pending.pop();
+assert.deepEqual([endpoint(retry), retry.command.stdin_data], ['/context/open', again.command.stdin_data]);
+retry.callback(true, { status: 0, stdout: JSON.stringify({ ok: true, key: 'k2' }) });
+properties['sub-start'] = 30;
+subtitle('寿司');
+assert.equal(JSON.parse(lineRequests().at(-1).command.stdin_data).key, 'k2');
+// Tracks: "Signs & Songs" is not a translation, "Full subtitles + signs" is; one without a language has a number instead.
+properties['track-list'] = [{ id: 1, type: 'sub', lang: 'jpn', external: true, 'external-filename': 'lesson.ja.srt', codec: 'subrip' },
+  { id: 2, type: 'sub', lang: 'rus', 'ff-index': 2, codec: 'ass', title: 'Signs & Songs' }, { id: 3, type: 'sub', lang: 'rus', 'ff-index': 3, codec: 'ass', title: 'Full subtitles + signs' },
+  { id: 4, type: 'sub', 'ff-index': 4, codec: 'ass' }, { id: 5, type: 'sub', 'ff-index': 5, codec: 'ass', title: 'Fansub' }];
+pending.length = 0;
+observers.sid('', 1); flush();
+assert.deepEqual(JSON.parse(pending.pop().command.stdin_data).references.map((track) => [track.track, track.lang, track.name]),
+  [[3, 'ru', 'Full subtitles + signs'], [4, '#4', 'субтитры #4'], [5, '#5', 'Fansub']]);
+
+// The study mode is off. While the tracks are being read 訳 does not wake the model: people's translation is about to come.
+const line = (surface, result) => { subtitle(surface); answer(lineRequests().at(-1), { rows: [[word('寿司', 'すし', '')]], ...result }); flush(); pending.length = 0; };
+messages['jtt-toggle-mode'](); pending.length = 0;
+line('寿司ね', { loading: true });
+messages['jtt-toggle-line-translation'](); flush();
+assert.match(drawn(lastView()), /Читаю субтитры…/);
+assert.equal(pending.some((item) => endpoint(item) === '/mode'), false);
+// (the loading answer is followed by another question about the same line)
+messages['jtt-toggle-line-translation'](); flush();
+subtitle('寿司な'); messages['jtt-toggle-line-translation']();
+answer(lineRequests().at(-1), { rows: [[word('寿司', 'すし', '')]], human: { ru: { text: 'Суши!', name: 'Люди' } } }); flush();
+assert.match(drawn(lastView()), /Суши!\nЛюди/);
+assert.equal(pending.some((item) => endpoint(item) === '/mode'), false, 'it came: the model is not needed');
+// Nobody has translated the line after all: now the model is asked for.
+subtitle('寿司ぞ'); messages['jtt-toggle-line-translation'](); pending.splice(0, pending.length, ...lineRequests());
+answer(lineRequests().at(-1), { rows: [[word('寿司', 'すし', '')]] });
+assert.deepEqual(pending.filter((item) => endpoint(item) === '/mode').map((item) => JSON.parse(item.command.stdin_data).on), [true]);
+messages['jtt-toggle-mode'](); flush(); pending.length = 0;
+// "Translation of every line" has nothing to show for this one: 訳 asks the model instead of switching it off.
+messages['jtt-toggle-translation-always']();
+line('寿司さ', {});
+messages['jtt-toggle-line-translation'](); flush();
+assert.equal(JSON.parse(files['/state/japanese-tube-tutor.json']).translationAlways, true);
+assert.equal(JSON.parse(lineRequests().at(-1).command.stdin_data).wait, 'line');
+assert.match(drawn(lastView()), /Перевожу…/);
+// A line that the model cannot translate is said so and not asked again and again.
+answer(lineRequests().at(-1), { rows: [[word('寿司', 'すし', '')]], ready: { line: true, words: false } }); pending.length = 0; flush();
+assert.match(drawn(lastView()), /Модель не справилась/);
+assert.equal(lineRequests().length, 0);
+messages['jtt-toggle-line-translation'](); flush();
+assert.equal(JSON.parse(files['/state/japanese-tube-tutor.json']).translationAlways, false, 'and here it does switch it off');
+// A stream has no file for the bridge: its own track in my language is the best there is; the model where it is silent.
+Object.assign(properties, { path: 'https://example.org/v', 'track-list': [{ id: 1, type: 'sub', lang: 'jpn' }, { id: 2, type: 'sub', lang: 'eng' }, { id: 3, type: 'sub', lang: 'rus', title: 'Official' }] });
+events['file-loaded'](); pending.shift().callback(true, { status: 0 });
+assert.equal(properties['secondary-sid'], 3);
+line('寿司は', {});
+properties['secondary-sub-text'] = 'Суши — это';
+messages['jtt-toggle-line-translation'](); flush();
+assert.match(drawn(lastView()), /Суши — это\nRUS Official/);
+properties['secondary-sub-text'] = ''; flush(); observers['secondary-sub-text'](); flush();
+line('寿司も', {});
+messages['jtt-toggle-line-translation'](); flush();
+assert.match(drawn(lastView()), /Перевожу…/);
+Object.assign(properties, { path: '/tmp/lesson.mkv' });
+events['file-loaded'](); flush();
+
 // Opening a video never starts a model; closing mpv with the mode on unloads it.
 pending.length = 0; commands.length = 0;
 events['file-loaded']();

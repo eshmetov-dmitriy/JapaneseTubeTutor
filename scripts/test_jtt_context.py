@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import threading
 import time
@@ -8,7 +9,7 @@ from urllib.request import Request, urlopen
 from http.server import ThreadingHTTPServer
 
 import jtt_context
-from jtt_context import Story, StoryContext, load_cues, make_chunks, overlapping, parse_answer, parse_srt
+from jtt_context import Story, StoryContext, load_cues, make_chunks, overlapping, parse_answer, parse_ass, parse_srt
 
 JA = """1
 00:00:01,000 --> 00:00:03,000
@@ -118,6 +119,51 @@ class ContextTests(unittest.TestCase):
         self.assertEqual(names["徐倫"]["en"], "", "one mention before 10:30 is not enough")
         self.assertEqual({name["ja"]: name["en"] for name in story.at(700.0)["names"]}["徐倫"], "Jolyne")
         self.assertEqual(story.at(700.0, delay=0.0)["analysed"], 632)
+
+    def test_names_found_later_get_their_spelling(self):
+        story = self.story()
+        self.assertEqual(dict(story.names_at(700.0, "en")), {"徐倫": "Jolyne"}, "before the analysis only those whose lines are labelled")
+        for index in range(len(story.chunks)):
+            story.analyse(index)
+        self.assertEqual(dict(story.names_at(700.0, "en")), {"徐倫": "Jolyne", "ロメオ": "Romeo"})
+
+    def test_styles_of_dialogue(self):
+        script = lambda style: "[Events]\nFormat: Layer, Start, End, Style, Text\n" + "".join(
+            f"Dialogue: 0,0:00:{n:02}.00,0:00:{n:02}.90,{'Italics' if n % 4 == 0 else style},Реплика {n}\n" for n in range(1, 21))
+        for style, kept in (("Subtitle", 20), ("Субтитры", 20), ("Title", 5), ("Титры", 5), ("Надписи", 5)):
+            self.assertEqual(len(parse_ass(script(style), False)), kept, style)
+
+    def test_a_video_that_cannot_be_read(self):
+        """The Japanese lines and the translation next to the video stay; the tracks inside are read again next time."""
+        working, original = [False], jtt_context.subprocess.run
+
+        def ffmpeg(args, **_):
+            if not working[0]:
+                raise subprocess.TimeoutExpired("ffmpeg", 900)
+            Path(args[-1]).write_text("[Events]\nFormat: Layer, Start, End, Style, Text\n" + "".join(
+                f"Dialogue: 0,0:00:{cue['start']:05.2f},0:00:{cue['end']:05.2f},Default,Реплика\n" for cue in load_cues(self.ja, -1)[:2]), encoding="utf-8")
+            return subprocess.CompletedProcess(args, 0, b"", b"")
+
+        def opened():
+            key = stories.open(self.ja, -1, [{"path": self.en, "track": -1, "lang": "en", "name": "ENG"}, {"path": self.en, "track": 2, "lang": "#2", "name": "?"}])
+            deadline = time.time() + 5
+            while key in stories.loading and time.time() < deadline:
+                time.sleep(0.01)
+            return stories.stories[key]
+        stories = StoryContext(self.directory.name + "/broken")
+        stories.hold = lambda: True
+        jtt_context.subprocess.run = ffmpeg
+        try:
+            story = opened()
+            self.assertEqual((len(story.cues), [track["lang"] for track in story.tracks], story.partial), (5, ["en"], False))
+            self.assertIn("could not be read", story.at(4.0)["error"])
+            self.assertEqual(list(Path(self.directory.name, "broken").iterdir()), [], "half a story is not remembered")
+            working[0] = True
+            story = opened()
+            self.assertEqual([track["lang"] for track in story.tracks], ["en", "ru"], "a track without a language, in Russian letters")
+            self.assertEqual(story.at(4.0)["error"], "")
+        finally:
+            jtt_context.subprocess.run = original
 
     def test_horizon_and_cache(self):
         story = self.story()

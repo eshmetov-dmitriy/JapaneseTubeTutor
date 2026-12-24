@@ -66,13 +66,15 @@ try {
             const text = message.payload.text;
             const readings = { '日本語': 'にほんご', '字幕': 'じまく', '寿司': 'すし', '会話': 'かいわ' };
             const tokens = (text.match(/日本語|字幕|寿司|会話|の|\d+|\s+/g) || []).map(surface => ({ surface, reading: readings[surface] || surface, word: !/^\s+$/.test(surface) }));
-            // Whole words with their dictionary meanings, as the bridge sends them since 0.13.
+            // Whole words with their dictionary meanings, as the bridge sends them since 0.13: in the language asked for.
+            const dictionary = message.payload.targetLanguage === 'ru' ? 'японский язык' : 'Japanese (language)';
             const rows = window.wholeWords ? [tokens.map(({ surface, reading, word }) => word
-              ? { surface, kind: 'word', parts: [[surface, reading]], reading, lemma: surface, kanji: '', pos: '', notes: ['вежливая форма'], meaning: '', dictionary: 'японский язык' }
+              ? { surface, kind: 'word', parts: [[surface, reading]], reading, lemma: surface, kanji: '', pos: '', notes: ['вежливая форма'], meaning: '', dictionary }
               : { surface, kind: 'text', parts: [[surface, '']] })] : undefined;
             return setTimeout(() => callback({ ok: true, lines: [{ text, tokens }], rows }), window.readingDelay);
           }
           if (message.type === 'jtt:save-word') return callback({ ok: true, count: 1, duplicate: false });
+          if (message.type === 'jtt:line' && window.modelStopped) return callback({ ok: true, rows: [[]], error: 'the local model is not running' });
           if (message.type === 'jtt:line') return callback({ ok: true, rows: [[{ surface: '日本語', kind: 'word', parts: [['日本語', 'にほんご']], reading: 'にほんご',
             lemma: '日本語', kanji: '', pos: '', notes: ['вежливая форма'], meaning: 'по-японски', dictionary: 'японский язык' }]] });
           if (message.type === 'jtt:lookup') return callback({ ok: true, lemma: message.payload.word, reading: 'にほんご', meanings: ['Japanese (language)'] });
@@ -218,6 +220,19 @@ try {
   assert.match(askedLine.line, /^日本語の字幕 220/);
   await page.evaluate(() => [...document.querySelectorAll('.jtt-ov-card-actions button')].find(node => /Anki/.test(node.textContent)).click());
   assert.equal(await page.evaluate(() => window.testRequests.filter(request => request.type === 'jtt:save-word').at(-1).payload.meaning), 'по-японски\nяпонский язык');
+  // Another language: the words of the line on the screen come anew, not from the memory of the previous language.
+  const dictionaryOf = async (language) => {
+    await page.locator('.jtt-target-language').selectOption(language);
+    assert.equal(await page.locator('.jtt-ov-card').isHidden(), true, 'the open card was in the other language');
+    await page.waitForFunction(() => document.querySelector('.jtt-ov-line ruby'));
+    await page.evaluate(() => document.querySelector('.jtt-ov-word').dispatchEvent(new MouseEvent('mouseenter')));
+    await page.waitForFunction(() => document.querySelector('.jtt-ov-card-meanings li:last-child')?.textContent.startsWith('Значение именно здесь'));
+    return page.locator('.jtt-ov-card-meanings li').allTextContents();
+  };
+  // The model is started from the application menu only: without it the card has the dictionary and says so.
+  await page.evaluate(() => { window.modelStopped = true; });
+  assert.deepEqual((await dictionaryOf('ru')).slice(0, 2), ['японский язык', 'вежливая форма']);
+  assert.deepEqual((await dictionaryOf('en')).slice(0, 2), ['Japanese (language)', 'вежливая форма']);
   await page.setViewportSize({ width: 430, height: 540 });
   assert.ok(await page.locator('.jtt-body').evaluate(node => node.clientHeight > 0 && node.scrollHeight > node.clientHeight));
   await fs.mkdir(path.join(root, 'runtime/updates'), { recursive: true });

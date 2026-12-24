@@ -115,6 +115,8 @@
   ui.targetLanguage.addEventListener("change", () => {
     state.targetLanguage = ui.targetLanguage.value === "ru" ? "ru" : "en";
     chrome.storage.local.set({ targetLanguage: state.targetLanguage });
+    hideCard(true); // it is in the previous language
+    renderOverlay(true);
     loadTranslationTrack();
     if (state.lastSelection) explainSelection(state.lastSelection.selected, state.lastSelection.cueIndex);
   });
@@ -612,11 +614,12 @@
     prefetchReadings(state.activeIndex);
     renderTokens(ui.currentText, cue.text, (token) => explainSelection(token, state.activeIndex));
     if (state.showRomaji && /[\u3040-\u30ff\u3400-\u9fff]/u.test(cue.text)) {
-      const cached = state.readingCache.get(cue.text);
+      const key = readingKey(cue.text);
+      const cached = state.readingCache.get(key);
       if (cached?.ok) showReading(cached);
       else sendMessage({ type: "jtt:reading", payload: { text: cue.text, targetLanguage: state.targetLanguage } }).then((result) => {
         if (result?.ok) {
-          state.readingCache.set(cue.text, result);
+          state.readingCache.set(key, result);
           if (state.readingCache.size > 300) state.readingCache.delete(state.readingCache.keys().next().value);
         }
         if (serial === state.readingSerial) showReading(result);
@@ -1092,13 +1095,17 @@
     ov.toastTimer = window.setTimeout(() => { ov.toast.hidden = true; }, 1600);
   }
 
+  // The words come with their dictionary meanings, so another language is another answer.
+  function readingKey(text) { return `${state.targetLanguage}:${text}`; }
+
   function prefetchReadings(index) {
     for (let next = index + 1; next <= index + 3; next += 1) {
       const text = state.cues[next]?.text;
-      if (!text || state.readingCache.has(text) || !/[\u3040-\u30ff\u3400-\u9fff]/u.test(text)) continue;
-      state.readingCache.set(text, null); // in flight
+      const key = readingKey(text);
+      if (!text || state.readingCache.has(key) || !/[\u3040-\u30ff\u3400-\u9fff]/u.test(text)) continue;
+      state.readingCache.set(key, null); // in flight
       sendMessage({ type: "jtt:reading", payload: { text, targetLanguage: state.targetLanguage } }).then((result) => {
-        state.readingCache.set(text, result?.ok ? result : { ok: false, failedAt: Date.now() });
+        state.readingCache.set(key, result?.ok ? result : { ok: false, failedAt: Date.now() });
       });
     }
   }
@@ -1123,14 +1130,15 @@
   }
 
   function drawLine(cue) {
-    const reading = state.readingCache.get(cue.text);
+    const key = readingKey(cue.text);
+    const reading = state.readingCache.get(key);
     const stale = reading && reading.ok === false && Date.now() - reading.failedAt > 10000;
     if (/[\u3040-\u30ff\u3400-\u9fff]/u.test(cue.text) && (reading === undefined || stale)) {
-      state.readingCache.set(cue.text, null);
+      state.readingCache.set(key, null);
       sendMessage({ type: "jtt:reading", payload: { text: cue.text, targetLanguage: state.targetLanguage } }).then((result) => {
         // A failure is remembered (retry after 10 s) so a stopped service is not flooded.
-        state.readingCache.set(cue.text, result?.ok ? result : { ok: false, failedAt: Date.now() });
-        if (result?.ok && state.cues[state.activeIndex] === cue) renderOverlay(true);
+        state.readingCache.set(key, result?.ok ? result : { ok: false, failedAt: Date.now() });
+        if (result?.ok && state.cues[state.activeIndex] === cue && key === readingKey(cue.text)) renderOverlay(true);
       });
     }
     ov.line.replaceChildren();
@@ -1205,7 +1213,8 @@
   function appendRuby(container, token) {
     const surface = token.surface;
     const reading = token.reading || "";
-    if (!state.showRomaji || !/[\u3400-\u9fff]/u.test(surface) || !reading || reading === surface) {
+    // Over kanji, and over Latin letters whose reading the subtitle itself gives: DISC(ディスク).
+    if (!state.showRomaji || !/[\u3400-\u9fffA-Za-z]/u.test(surface) || !reading || reading === surface) {
       container.append(document.createTextNode(surface));
       return;
     }
@@ -1234,13 +1243,16 @@
     if (ov.translation.textContent !== text) ov.translation.textContent = text;
   }
 
+  function trackTranslation(cue) {
+    const middle = (cue.startMs + Math.min(cue.endMs, cue.startMs + 4000)) / 2;
+    const match = state.translationCues.find((item) => item.startMs <= middle && item.endMs > middle)
+      || state.translationCues.find((item) => Math.abs(item.startMs - cue.startMs) < 600);
+    return match ? match.text.replace(/^[\s.,、。…]+/u, "") : "";
+  }
+
   function translationFor(cue) {
-    if (state.translationCues.length) {
-      const middle = (cue.startMs + Math.min(cue.endMs, cue.startMs + 4000)) / 2;
-      const match = state.translationCues.find((item) => item.startMs <= middle && item.endMs > middle)
-        || state.translationCues.find((item) => Math.abs(item.startMs - cue.startMs) < 600);
-      if (match) return match.text.replace(/^[\s.,、。…]+/u, "");
-    }
+    const track = trackTranslation(cue);
+    if (track) return track;
     // No YouTube translation track: online translation of the line, cached.
     const key = `${state.targetLanguage}:${cue.text}`;
     if (!state.lineTranslations.has(key)) {
@@ -1391,23 +1403,24 @@
       card.head.append(el("span", "jtt-ov-card-lemma", [lemma && `→ ${lemma}${word.reading && word.reading !== lemma ? `【${word.reading}】` : ""}`,
         word.kanji && word.kanji !== lemma ? `(${word.kanji})` : ""].filter(Boolean).join(" ")));
     }
-    const draw = (details, pending) => {
+    const draw = (details, pending, stopped = false) => {
       card.meanings.replaceChildren();
       if (details.meaning) card.meanings.append(el("li", "jtt-ov-card-here", details.meaning));
       if (details.dictionary) card.meanings.append(el("li", details.meaning ? "jtt-ov-muted" : "", details.dictionary));
       (details.notes || []).forEach((note) => card.meanings.append(el("li", "jtt-ov-card-form", note)));
       if (pending) card.meanings.append(el("li", "jtt-ov-muted", "Значение в этой реплике…"));
+      if (stopped) card.meanings.append(el("li", "jtt-ov-muted", "Значение именно здесь подскажет модель: «Japanese Tube Tutor» в меню приложений"));
       if (!card.meanings.childElementCount) card.meanings.append(el("li", "jtt-ov-muted", "Нет в словаре — нажмите «Разобрать в контексте»"));
       card.payload.meaning = [details.meaning, details.dictionary].filter(Boolean).join("\n");
     };
     const ask = word.kind === "word" && !word.meaning && Boolean(word.dictionary);
     draw(word, ask);
     if (!ask) return;
-    const known = state.translationCues.length ? translationFor(cue) : ""; // a hint for the model
+    const known = trackTranslation(cue); // a hint for the model
     const result = await sendMessage({ type: "jtt:line", payload: { line: cue.text, targetLanguage: state.targetLanguage, translation: known } });
     if (serial !== state.cardSerial) return;
     const same = result?.ok ? result.rows.flat().find((item) => item.surface === word.surface && item.lemma === word.lemma) : null;
-    draw(same || word, false);
+    draw(same || word, false, /not running/.test(result?.error || ""));
   }
 
   async function explainInCard(selected, cue, cueIndex, target, button) {

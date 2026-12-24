@@ -27,7 +27,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
   if (message?.type === "jtt:line") {
-    // Meanings of the words in this very line: the local model chooses among dictionary senses.
+    // Meanings of the words in this very line: the local model chooses among dictionary senses. The bridge never starts
+    // the model for the browser: that is done from the application menu.
     readingRequest("/line", { time: 0, ...message.payload, wait: "words" }, 45000)
       .then(sendResponse)
       .catch((error) => sendResponse({ ok: false, error: error.message }));

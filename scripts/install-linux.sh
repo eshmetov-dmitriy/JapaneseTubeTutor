@@ -198,7 +198,9 @@ else
 fi
 
 if [ -f "$UNITS/japanese-tube-tutor.service" ]; then
-    note "the Qwen service of an older version is still there and is not used any more. To remove it:"
+    # Nothing talks to it any more, but until the next login it would hold its video memory.
+    systemctl --user disable --now japanese-tube-tutor.service >/dev/null 2>&1 || true
+    note "the Qwen service of an older version is stopped and is not used any more. To remove it:"
     note "  rm '$UNITS/japanese-tube-tutor.service' and the Qwen file in $ROOT/models"
 fi
 

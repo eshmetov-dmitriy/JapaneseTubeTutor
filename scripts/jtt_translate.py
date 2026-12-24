@@ -6,7 +6,8 @@ names, the lines before. Future lines are never part of a request.
 """
 import re
 
-from jtt_words import JAPANESE, SPEAKER, best_first, form_notes
+from jtt_context import in_russian
+from jtt_words import JAPANESE, MARKS, SPEAKER, best_first, form_notes, inline_readings
 
 LANGUAGE = {"ru": "русский", "en": "английский"}
 
@@ -33,8 +34,14 @@ WORDS_EN = (
     "the given sense that fits. Do not translate the whole line. Answer with lines “number. meaning”, no explanations, no Japanese.")
 
 
+def plain(line):
+    """Without the readings typed into it: in 汚(きたね)え nobody called きたね is speaking."""
+    return inline_readings(MARKS.sub("", line))[0]
+
+
 def spoken(line):
-    """The line without speaker labels, and the speaker when there is exactly one."""
+    """The line without speaker labels, and the speaker when there is exactly one. （銃声） alone is the line itself."""
+    line = plain(line)
     labels = SPEAKER.findall(line)
     text = re.sub(r"\s+", " ", SPEAKER.sub(" ", line)).strip()
     return (text or line.replace("\n", " ")), (labels[0][1:-1] if len(labels) == 1 and text else "")
@@ -43,10 +50,9 @@ def spoken(line):
 def line_request(line, target, previous=(), names=(), reference="", summary=""):
     """previous: [(japanese, translation or ""), …] in order; reference: a human translation in another language."""
     russian = target == "ru"
-    labels = SPEAKER.findall(line)
     text, speaker = spoken(line)
-    if len(labels) > 1:
-        text = line.replace("\n", " ")
+    if len(SPEAKER.findall(plain(line))) > 1:
+        text = plain(line).replace("\n", " ")
     parts = []
     if summary:
         parts.append(("Что было раньше: " if russian else "Story so far: ") + summary)
@@ -66,9 +72,13 @@ def clean_line(answer, target):
     """First line of the answer without quotes and labels; "" when it is not a translation."""
     text = next((part.strip() for part in answer.split("\n") if part.strip()), "")
     text = re.sub(r"^(?:Перевод|Реплика|Translation|Line)\s*:\s*", "", text)
-    text = re.sub(r"^[（(][^）)]{1,30}[）)]\s*[—:-]?\s*", "", text)
-    if len(text) > 1 and text[0] in "«\"“" and text[-1] in "»\"”" and text.count(text[0]) == 1:
+    # The speaker is repeated before the line; （銃声） is answered with nothing but (Выстрел).
+    text = re.sub(r"^[（(][^）)]{1,30}[）)]\s*[—:-]?\s*", "", text) or text
+    if len(text) > 1 and text[0] in "«\"“" and text[-1] in "»\"”" and not re.search("[«»\"“”]", text[1:-1]):
         text = text[1:-1]
+    if target == "ru":
+        # A name nobody has told the spelling of comes out as Эルメс: the rest of it by the sound.
+        text = re.sub(r"(?<=[а-яёА-ЯЁ])[\u30a1-\u30fa]+|[\u30a1-\u30fa]+(?=[а-яё])", lambda kana: in_russian(kana[0]), text)
     if JAPANESE.search(text) or (target == "ru" and not re.search(r"[а-яёА-ЯЁ]", text)):
         return ""
     return text
@@ -112,7 +122,7 @@ WORDS_EXAMPLE = {
 def parse_words(answer, words, target, limit=14):
     """{index of the word: meaning}. Answers in a wrong alphabet or that echo the word are dropped."""
     order, result = glossed(words)[:limit], {}
-    for number, text in re.findall(r"^\s*(\d+)[.)]\s*(.+?)\s*$", answer, re.M):
+    for number, text in re.findall(r"^[ \t]*(\d+)[.)][ \t]*(\S.*?)[ \t]*$", answer, re.M):
         number = int(number) - 1
         if not 0 <= number < len(order):
             continue

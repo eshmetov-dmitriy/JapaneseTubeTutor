@@ -31,15 +31,15 @@ from pathlib import Path
 
 MODEL_URL = "http://127.0.0.1:18139/v1/chat/completions"
 MODEL_KEY = "jtt-local-only-7d1a26"
-FORMAT_VERSION = 5          # bump when the prompt or the stored format changes
+FORMAT_VERSION = 6          # bump when the prompt, the stored format or what is read from the tracks changes
 HORIZON = 1800              # seconds of dialogue analysed ahead of playback
 CHUNK_SECONDS = 300
 CHUNK_CHARS = 1100
 JAPANESE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
 TIME = re.compile(r"(\d+):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d+):(\d{2}):(\d{2})[,.](\d{1,3})")
 # ASS styles that are not dialogue: songs, karaoke, signs, sound effects drawn on the picture, credits.
-NOT_DIALOGUE = re.compile(r"(?:^|[^a-zа-яё])к?(?:op|ed|оп|эд)(?:[^a-zа-яё]|\d|$)|song|karaoke|kara|lyric|romaji|kanji|sign|sfx|typeset|title|"
-                          r"eyecatch|caption|credit|staff|note|песн|ромадзи|надпис|назв|титр|примеч", re.I)
+NOT_DIALOGUE = re.compile(r"(?:^|[^a-zа-яё])к?(?:op|ed|оп|эд)(?:[^a-zа-яё]|\d|$)|song|karaoke|kara|lyric|romaji|kanji|sign|sfx|typeset|(?<!sub)title|"
+                          r"eyecatch|caption|credit|staff|note|песн|ромадзи|надпис|назв|(?<!суб)титр|примеч", re.I)
 INLINE = re.compile(r"([\u3400-\u9fff々]{2,})\(([\u3040-\u30ffー・]+)\)")
 KINDS = {"character", "place", "group", "term"}
 
@@ -159,7 +159,8 @@ def tidy(cues):
 
 
 def load_tracks(sources):
-    """Cues of every {"path", "track"} source, [] for an unreadable one. A video file is read only once."""
+    """Cues of every {"path", "track"} source, [] for an unreadable one. A video file is read only once.
+    Raises an error when a video cannot be read at all."""
     result = [[] for _ in sources]
     embedded = {}
     for index, source in enumerate(sources):
@@ -176,7 +177,9 @@ def load_tracks(sources):
             args = ["ffmpeg", "-nostdin", "-v", "error", "-i", path]
             for index in indexes:
                 args += ["-map", "0:" + str(sources[index]["track"]), "-f", "ass", f"{directory}/{index}.ass"]
-            subprocess.run(args, capture_output=True, timeout=900)
+            done = subprocess.run(args, capture_output=True, timeout=900)
+            if done.returncode and not any(Path(directory).iterdir()):
+                raise RuntimeError(done.stderr.decode("utf-8", "replace")[-300:].strip() or "ffmpeg failed")
             for index in indexes:
                 try:
                     result[index] = parse_ass(read_text(f"{directory}/{index}.ass"), False)
@@ -399,6 +402,7 @@ class Story:
         self.reference_name = reference_name
         self.tracks = tracks or []          # human translations: {"lang", "name", "cues"}, best first
         self.partial = False                # translations inside the video are still being read
+        self.failure = ""                   # why something could not be read this time: such a story is not kept in the cache
         self.hold = None                    # returns True while more urgent work waits for the model
         self.readings = {}                  # 徐倫 -> ジョリーン, typed into the subtitles by their author
         for cue in cues:
@@ -435,6 +439,8 @@ class Story:
             pass
 
     def save(self):
+        if self.failure:
+            return
         data = {"version": FORMAT_VERSION, "source": self.source, "cues": self.cues, "reference": self.reference,
                 "reference_name": self.reference_name, "tracks": self.tracks, "results": self.results, "entries": self.entries}
         temporary = self.cache_file.with_suffix(".tmp")
@@ -494,7 +500,7 @@ class Story:
         co-occurrence does not. Each English name goes to the Japanese name it accompanies most often."""
         if not self.reference:
             return {}
-        key = int(moment // 60)
+        key = (int(moment // 60), len(self.entries))    # the analysis goes on finding names
         if key in self.spellings:
             return self.spellings[key]
         totals = self.reference_counts()
@@ -592,7 +598,7 @@ class Story:
         track = next((t for t in self.tracks if t["lang"] == "ru"), None)
         if not track:
             return {}
-        key = ("ru", int(moment // 60))
+        key = ("ru", int(moment // 60), len(self.entries))
         if key in self.spellings:
             return self.spellings[key]
         lower, middle, totals = set(), set(), {}
@@ -673,7 +679,7 @@ class Story:
                 "tracks": [{"lang": track["lang"], "name": track["name"]} for track in self.tracks],
                 "referenceName": self.reference_name, "analysed": round(analysed),
                 "duration": round(self.cues[-1]["end"]) if self.cues else 0,
-                "complete": len(self.results) >= len(self.chunks), "error": self.error}
+                "complete": len(self.results) >= len(self.chunks), "error": self.error or self.failure}
 
 
 class StoryContext:
@@ -703,7 +709,7 @@ class StoryContext:
         others = "|".join(self.source_id(r["path"], r["track"]) + r["lang"] for r in references)
         key = hashlib.sha1(f"{FORMAT_VERSION}|{ident}|{others}".encode()).hexdigest()[:20]
         with self.lock:
-            if key in self.stories:
+            if key in self.stories and not self.stories[key].failure:
                 self.activate(key)
                 return key
             if key in self.loading:
@@ -714,7 +720,7 @@ class StoryContext:
 
     def prepare(self, key, path, track, references):
         cache_file = self.directory / (key + ".json")
-        story = None
+        story, failure = None, ""
         try:
             try:
                 cached = json.loads(cache_file.read_text(encoding="utf-8"))
@@ -730,18 +736,28 @@ class StoryContext:
                     story.partial = True
                     with self.lock:
                         self.stories[key] = story
-                    tracks = self.translations(cues, inside) + tracks
+                    try:
+                        tracks = self.translations(cues, inside) + tracks
+                    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                        failure = "the subtitles inside the video could not be read: " + str(error)[:120]
                     order = [(r["lang"], r["name"]) for r in references]
                     tracks.sort(key=lambda t: order.index((t["lang"], t["name"])))
+                for t in tracks:
+                    # A track without a language ("#3"): Russian is told by its letters.
+                    letters = re.findall(r"[a-zа-яё]", "".join(cue["text"] for cue in t["cues"][:200]).lower())
+                    if t["lang"].startswith("#") and letters and sum(letter > "z" for letter in letters) > 0.7 * len(letters):
+                        t["lang"] = "ru"
             story = self.story(key, path, cues, cache_file, tracks)
+            story.failure = failure
             story.load()
             if not cues:
                 story.error = "no Japanese lines in this subtitle track"
             elif not cache_file.exists():
                 story.save()
         except Exception as error:
-            story = Story(key, path, [], cache_file)
-            story.error = str(error)[:200]
+            # What is already on the screen stays: the Japanese lines and the translations next to the video.
+            story = story or Story(key, path, [], cache_file)
+            story.partial, story.failure = False, str(error)[:200] or type(error).__name__
         story.hold = self.hold
         with self.lock:
             self.stories[key] = story

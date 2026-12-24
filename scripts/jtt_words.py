@@ -17,11 +17,14 @@ JAPANESE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
 # 汚(きたね)え, DISC(ディスク): the reading is typed into the subtitle in half-width parentheses.
 INLINE = re.compile(r"((?:[\u3400-\u9fff々]+|[A-Za-z0-9Ａ-Ｚａ-ｚ０-９]+))\(([\u3040-\u30ffー・]+)\)")
 SPEAKER = re.compile(r"（[^（）]{1,24}）|\([^()]{1,24}\)")
+# Direction marks of streaming services, as characters or typed out: nothing to read in them.
+MARKS = re.compile(r"&[lr]rm;|[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
 # Everyday kana verbs whose spelling is shared by rarer words (なる: 成る, not 生る "to bear fruit").
 USUAL = {"なる": "成る", "いる": "居る", "ある": "有る", "する": "為る", "やる": "遣る", "くる": "来る", "いく": "行く", "いう": "言う", "みる": "見る",
          "できる": "出来る", "わかる": "分かる", "くれる": "呉れる", "もらう": "貰う", "とる": "取る", "つく": "付く", "かける": "掛ける", "かかる": "掛かる",
          "いい": "良い", "もの": "物", "こと": "事", "とき": "時", "ところ": "所", "ひと": "人", "うち": "内", "ため": "為", "ほう": "方", "まま": "儘",
-         "やつ": "奴", "ない": "無い", "この": "此の", "その": "其の", "あの": "彼の", "どの": "何の"}
+         "やつ": "奴", "ない": "無い", "この": "此の", "その": "其の", "あの": "彼の", "どの": "何の", "うそ": "嘘", "こわい": "怖い", "なん": "何",
+         "わけ": "訳", "いつか": "何時か", "くせ": "癖", "さよう": "左様", "うえ": "上", "まえ": "前"}
 GODAN = {"え": "う", "け": "く", "げ": "ぐ", "せ": "す", "て": "つ", "ね": "ぬ", "べ": "ぶ", "め": "む", "れ": "る"}
 
 POS = [  # JMdict code prefix, English, Russian
@@ -51,7 +54,8 @@ FORMS = {
     "hoshii": ("want someone to", "«хочу, чтобы кто-то сделал»"), "ba": ("if", "условие «если»"),
     "tara": ("if / when", "«если» или «когда»"), "nara": ("if so", "«если уж»"),
     "tosuru": ("try to / be about to", "«пытаться, вот-вот сделать» (〜うとする)"), "volitional": ("let's / I will", "намерение: «давай», «сделаю-ка»"), "imperative": ("command", "приказ"),
-    "te": ("and / please", "て-форма: связь действий или просьба"), "tewa": ("if (not allowed)", "ては: «если так» (часто запрет)"),
+    "mai": ("won't; surely not", "«не стану; вряд ли»"), "darou": ("probably; didn't it?", "«наверное; ведь»"),
+    "te": ("and / please", "て-форма: связь действий или просьба"), "naide": ("don't, please; without doing", "«не надо, не делай»; «не сделав»"), "tewa": ("if (not allowed)", "ては: «если так» (часто запрет)"),
     "temo": ("even if", "«даже если»"),
     "tari": ("doing things like", "«то одно, то другое»"), "sou": ("looks like", "«похоже, что вот-вот»"),
     "rashii": ("apparently", "«похоже, говорят»"), "yagaru": ("rude, contemptuous", "грубо, с презрением"),
@@ -60,12 +64,13 @@ FORMS = {
     "sa": ("-ness", "существительное от прилагательного"), "adverb": ("-ly", "наречная форма"),
     "noru": ("polite", "вежливая форма"), "suru": ("to do …", "«делать»: глагол от существительного"),
     "garu": ("shows signs of", "«вести себя так, будто»"), "may": ("may, it is all right to", "«можно сделать»"), "tekudasaru": ("kindly does for me", "любезно делает для меня"),
-    "way": ("way of doing", "«то, как делают»: способ, манера"), "must": ("have to", "«нужно, должен»"), "rough": ("rough pronunciation", "грубое произношение"),
+    "way": ("way of doing", "«то, как делают»: способ, манера"), "must": ("have to", "«нужно, должен»"), "mustnot": ("must not", "«нельзя»"), "rough": ("rough pronunciation", "грубое произношение"),
     "slang_nai": ("rough form of ない", "грубое «не» (= ない)"),
 }
 AFTER_TE = {"いる": "progress", "おる": "progress", "る": "progress", "しまう": "shimau", "おく": "oku", "くれる": "kureru",
             "もらう": "morau", "いただく": "morau", "あげる": "ageru", "やる": "yaru", "みる": "miru", "いく": "iku",
-            "行く": "iku", "くる": "kuru", "来る": "kuru", "ある": "aru", "くださる": "tekudasaru", "下さる": "tekudasaru",
+            "行く": "iku", "く": "iku", "いける": "iku", "参る": "iku", "くる": "kuru", "来る": "kuru", "ある": "aru", "くださる": "tekudasaru", "下さる": "tekudasaru",
+            "もらえる": "morau", "頂く": "morau", "いただける": "morau", "いらっしゃる": "progress",
             "ほしい": "hoshii", "欲しい": "hoshii"}
 FUSED = {"てる": "progress", "でる": "progress", "とる": "progress", "どる": "progress", "ちゃう": "shimau",
          "じゃう": "shimau", "ちまう": "shimau", "じまう": "shimau", "とく": "oku", "どく": "oku", "てく": "iku", "でく": "iku", "とける": "oku", "どける": "oku",
@@ -96,12 +101,14 @@ GRAMMAR = {
     "なら": ("if it is", "«если уж, если»"), "ならば": ("if it is", "«если»"), "だ": ("is", "связка «есть, это»"), "だった": ("was", "связка «было»"),
     "です": ("is (polite)", "связка «есть» (вежливо)"), "でした": ("was (polite)", "связка «было» (вежливо)"),
     "だろう": ("probably, right?", "«наверное; так ведь?»"), "だろ": ("right?", "«так ведь?»"), "でしょう": ("probably, right? (polite)", "«наверное; так ведь?» (вежливо)"),
-    "でしょ": ("right?", "«так ведь?»"), "である": ("is (formal)", "связка «есть» (книжно)"), "じゃ": ("then; is (not)", "«тогда»; часть «не является»"),
+    "でしょ": ("right?", "«так ведь?»"), "である": ("is (formal)", "связка «есть» (книжно)"), "であった": ("was (formal)", "связка «было» (книжно)"),
+    "であろう": ("probably is (formal)", "«вероятно, это» (книжно)"), "じゃ": ("then; is (not)", "«тогда»; часть «не является»"),
     "では": ("then; is (not)", "«тогда»; часть «не является»"), "ではない": ("is not", "«не является, это не»"), "じゃない": ("is not / isn't it?", "«это не»; с вопросом: «разве не?»"),
     "じゃあない": ("is not / isn't it?", "«это не»; с вопросом: «разве не?»"), "じゃねえ": ("is not (rough)", "«это не» (грубо)"), "じゃん": ("isn't it", "«ведь!» (разг.)"),
     "じゃないか": ("isn't it!", "«ведь, же!»"), "じゃなかった": ("was not", "«не было»"),
     "んだ": ("explanation", "пояснение: «дело в том, что»"), "のだ": ("explanation", "пояснение: «дело в том, что»"), "んです": ("explanation (polite)", "пояснение: «дело в том, что» (вежливо)"),
     "んだよ": ("explanation, emphatic", "пояснение: «говорю же»"), "のか": ("is it that …?", "вопрос: «неужели, так что же?»"), "んだろう": ("I guess it is that", "«наверное, дело в том, что»"),
+    "んだろ": ("I guess it is that", "«наверное, дело в том, что»"), "ん": ("= の: explanation", "= の: пояснение"),
     "んじゃない": ("isn't it that / don't!", "«разве не?»; без вопроса — «не так, что»"), "んじゃあない": ("it is not that / don't!", "«дело не в том, что»; или запрет"),
     "んじゃないか": ("isn't it that", "«разве не?»"), "んじゃあないのか": ("isn't it that", "«а разве не?»"), "んじゃねえ": ("don't! (rough)", "грубый запрет «не смей»; «дело не в том»"),
     "のは": ("the one that; the fact that", "«то, что»"), "のが": ("the fact that", "«то, что»"), "のを": ("the fact that", "«то, что/как»"),
@@ -113,11 +120,23 @@ GRAMMAR = {
     "ところ": ("place; just when", "«место; момент, как раз когда»"), "わけ": ("reason; it means", "«причина; то есть»"), "わけではない": ("it does not mean that", "«это не значит, что»"),
     "わけではありません": ("it does not mean that (polite)", "«это не значит, что» (вежливо)"), "わけでもない": ("it is not that … either", "«и не то чтобы»"),
     "わけでもありません": ("it is not that … either (polite)", "«и не то чтобы» (вежливо)"), "ではありません": ("is not (polite)", "«это не» (вежливо)"), "じゃありません": ("is not (polite)", "«это не» (вежливо)"),
+    "もんじゃない": ("it is not a thing to…", "«не дело, не стоит; не то чтобы»"), "もんじゃありません": ("it is not a thing to… (polite)", "«не дело, не стоит» (вежливо)"),
+    "んじゃありません": ("it is not that; don't! (polite)", "«дело не в том, что»; или запрет (вежливо)"),
     "わけがない": ("there is no way", "«быть не может, чтобы»"), "に違いない": ("must be", "«наверняка»"), "せいで": ("because of (blame)", "«из-за» (вина)"), "おかげで": ("thanks to", "«благодаря»"),
+    "ます": ("polite ending of a verb", "вежливое окончание глагола"), "ました": ("polite ending, past", "вежливое окончание, прошедшее время"),
+    "ません": ("polite ending, not", "вежливое окончание, отрицание «не»"),
     "ずつ": ("each, at a time", "«по (столько-то)»"), "ながら": ("while", "«одновременно»"), "たって": ("even if", "«даже если»"), "ってこと": ("it means that", "«то есть, значит»"),
     "ということ": ("the fact that", "«то, что; это значит»"), "について": ("about", "«о, насчёт»"), "によって": ("by, depending on", "«посредством; в зависимости от»"),
+    "ほう": ("the side, the one (of two)", "«сторона; тот из двух»"), "ほうがいい": ("had better, it is better to", "«лучше (сделать)»"),
+    "ほうがよい": ("had better, it is better to", "«лучше (сделать)»"), "ほうがよかった": ("it would have been better to", "«лучше бы»"),
+    "とこ": ("= ところ: place; just when", "= ところ: «место; момент, как раз когда»"), "ため": ("for the sake of; because of", "«ради, для; из-за»"),
+    "ふう": ("way, manner", "«вид, манера»"), "ふうに": ("in this / that way", "«таким образом, вот так»"),
+    "かもしれん": ("might", "«может быть»"), "かもしれねえ": ("might (rough)", "«может быть» (грубо)"), "かもしれぬ": ("might (old)", "«может быть» (старинное)"),
+    "かい": ("question (friendly, masculine)", "вопрос (дружеское, мужское)"), "だい": ("question (friendly, masculine)", "вопрос (дружеское, мужское)"),
+    "わい": ("emphasis (old man)", "восклицание (стариковское)"),
     "さん": ("Mr, Ms", "вежливое обращение после имени"), "様": ("very polite address", "очень почтительное обращение"), "さま": ("very polite address", "очень почтительное обращение"),
-    "ちゃん": ("affectionate address", "ласковое обращение"), "くん": ("address to a boy or a junior", "обращение к парню, младшему"), "殿": ("formal address", "официальное, самурайское обращение"),
+    "ちゃん": ("affectionate address", "ласковое обращение"), "くん": ("address to a boy or a junior", "обращение к парню, младшему"),
+    "君": ("address to a boy or a junior", "обращение к парню, младшему"), "殿": ("formal address", "официальное, самурайское обращение"),
     "達": ("plural", "множественное число: «и другие»"), "たち": ("plural", "множественное число: «и другие»"), "共": ("plural, humble or scornful", "множественное число, уничижительно"),
     "のう": ("right?, you see (old, western Japan)", "«да, ведь» (стариковское, запад Японии)"), "じゃのう": ("it is, isn't it (old, western Japan)", "«…, да уж» (стариковское, запад Японии)"),
     "じゃけん": ("because, so (Hiroshima)", "«потому что, так что» (Хиросима)"), "じゃけんのう": ("because, you see (Hiroshima)", "«так что вот» (Хиросима)"),
@@ -135,7 +154,7 @@ GRAMMAR = {
     "として": ("as", "«в качестве»"), "にとって": ("for (someone)", "«для (кого-то)»"), "に対して": ("towards, against", "«по отношению к»"), "だったら": ("if so, then", "«если так, то»"),
     "だったり": ("for instance; what if", "«то одно, то другое»; «а вдруг»"), "だったりして": ("what if it is…", "«а вдруг, например»"), "だって": ("even; they say; because", "«даже; говорят; потому что»"),
 }
-# The same particle in its different roles, as Janome tells them apart.
+# The same particle in its different roles, as Janome tells them apart (by the second or the first part of speech).
 ROLES = {
     ("と", "接続助詞"): ("if, when", "«когда, если»"), ("と", "格助詞"): ("with; quote: that …", "«с (кем)»; или цитата: «что …»"), ("と", "並立助詞"): ("and", "«и»"),
     ("の", "連体化"): ("of, 's", "«чей, какой»: связывает со следующим словом"), ("の", "終助詞"): ("question / explanation", "вопрос или мягкое пояснение"),
@@ -144,6 +163,11 @@ ROLES = {
     ("から", "格助詞"): ("from", "«от, из, с»"), ("から", "接続助詞"): ("because", "«потому что»"), ("で", "格助詞"): ("at / by means of", "где или чем (место, способ)"),
     ("に", "格助詞"): ("to / at / in / by", "куда, где, когда, кому; «чем стать»"), ("な", "終助詞"): ("musing; after a verb: don't!", "размышление «…да»; сразу после глагола — запрет «не смей»"),
     ("か", "副助詞／並立助詞／終助詞"): ("question; or", "вопрос; «или»; 何か — «что-то»"),
+    ("に", "副詞化"): ("makes an adverb: in what way", "делает наречие: «как?»"),
+    ("な", "助動詞"): ("links a description to what follows (= だ)", "связка: соединяет описание со следующим словом (= だ)"),
+    ("で", "助動詞"): ("being, is … and (= だ)", "«являясь…, и»: связка в середине фразы (= だ)"), ("で", "接続詞"): ("and so, well then", "«и вот; ну и»"),
+    ("で", "終助詞"): ("emphasis (dialect)", "«говорю же» (диалект)"), ("じゃ", "助動詞"): ("= だ: is (old man, western Japan)", "= だ: «есть, это» (стариковское, запад Японии)"),
+    ("ねえ", "助動詞"): ("= ない: not, there is no (rough)", "= ない: «нет, не» (грубо)"),
 }
 # Words so frequent and so plain that nobody has to be asked what they mean.
 FIXED = {
@@ -166,8 +190,17 @@ FIXED = {
     "うわ": ("whoa", "«ого, а-а»"), "うわあ": ("waah", "«а-а-а!»"), "ほら": ("look, see", "«вот, смотри»"), "こら": ("hey! (scolding)", "«эй, а ну!»"), "よし": ("all right!", "«так, хорошо!»"),
     "おぬし": ("you (old, samurai)", "ты (старинное, самурайское)"), "そなた": ("you (old, polite)", "ты, вы (старинное)"), "拙者": ("I (samurai)", "я (самурайское, скромное)"),
     "わし": ("I (old man)", "я (стариковское)"), "おら": ("I (country speech)", "я (деревенское)"), "おれ": ("I (masculine)", "я (мужское, простецкое)"), "あっし": ("I (townsman)", "я (простонародное)"),
-    "うむ": ("hm, yes (dignified)", "«хм, да» (с достоинством)"), "ほう": ("oh, I see", "«о, вот как»"), "ええい": ("argh, damn it", "«а, к чёрту!»"), "なーに": ("what?; not at all", "«что?»; «да ерунда»"),
+    "うむ": ("hm, yes (dignified)", "«хм, да» (с достоинством)"), "ほう": ("oh, I see", "«о, вот как»"), "ふう": ("phew", "«фу-ух» (выдох)"), "フウ": ("phew", "«фу-ух» (выдох)"), "ええい": ("argh, damn it", "«а, к чёрту!»"), "なーに": ("what?; not at all", "«что?»; «да ерунда»"),
     "へい": ("yes, sir (humble)", "«да, господин»"), "さて": ("well now", "«ну что ж»"), "さあて": ("well now", "«ну что ж»"), "はて": ("hm, strange", "«хм, странно»"), "いかん": ("no good, must not", "«нельзя! плохо!»"),
+    "うっ": ("ugh", "«ух!» (стон)"), "ううっ": ("ugh", "«у-ух!» (стон)"), "うわっ": ("whoa!", "«ого!, а-а!»"), "わっ": ("whoa!", "«ой!, а-а!»"),
+    "ひっ": ("eek!", "«и-и!» (испуг)"), "ひい": ("eek!", "«и-и!» (испуг)"), "なっ": ("wha…", "«что-о…»"), "ねっ": ("right?, okay?", "«да?, ладно?»"),
+    "さっ": ("come on", "«ну, давай»"), "しっ": ("shh!; shoo!", "«тс-с!»; «кыш!»"), "ほれ": ("look, here; come on", "«вот, гляди; ну же»"),
+    "おう": ("yeah; hey", "«ага, да; эй» (мужское)"), "やい": ("hey you!", "«эй, ты!»"), "ふむ": ("hmm, I see", "«хм, понятно»"), "ふうむ": ("hmm, I see", "«хм, понятно»"),
+    "えい": ("hyah!, take that!", "«эй!, раз!» (с усилием)"), "わっしょい": ("heave-ho!", "«раз-два, взяли!»"), "ったく": ("good grief", "«ну что ж такое!»"),
+    "くそ": ("damn!, shit", "«чёрт!», дерьмо"), "くそっ": ("damn!", "«чёрт!»"), "くそう": ("damn!", "«чёрт!»"), "ちくしょう": ("damn it!", "«чёрт!, проклятье!»"),
+    "いやっ": ("no!", "«нет!, не надо!»"), "いやいや": ("no, no", "«нет-нет; да нет же»"), "ちくしょー": ("damn it!", "«чёрт!, проклятье!»"), "ちっくしょう": ("damn it!", "«чёрт!, проклятье!»"),
+    "おめえ": ("you (rough)", "ты (грубовато)"), "おめえら": ("you all (rough)", "вы (грубовато)"), "あんたら": ("you all (casual)", "вы (просторечно)"),
+    "どいつ": ("who, which one (rough)", "кто, который (грубо)"),
     "えっと": ("um", "«э-э, ну»"), "えーっと": ("um", "«э-э, ну»"), "えーと": ("um", "«э-э, ну»"), "なあ": ("hey, listen", "«слушай»"),
 }
 # Verbs and nouns so general that a line-by-line choice only adds noise; the form is explained as usual.
@@ -177,22 +210,41 @@ BASIC = {
     "こと": ("thing, fact; makes a noun of a phrase", "дело, факт; «то, что»"), "もの": ("thing; makes a noun of a phrase", "вещь; «то, что»"), "もん": ("thing; because, you see", "вещь; «ведь, потому что»"),
     "ない": ("there is no; not", "нет, не имеется"),
 }
-# Verb forms that Janome takes for nouns: よせ is a command (stop it!), not a move in the game of go.
+# The same spelling is not always that word: いやな奴 is not "no", いらない (要る) is not "to be".
+FIXED_ROLES = {("いや", "形容動詞語幹"): ("disagreeable; I don't want to", "неприятный, противный; «не хочу»")}
 SPLIT = {"ここだ": ("ここ", "だ")}
+# A verb and the ん of んだ in one token, taken for a verb in -む. What stands before the ん: (surface, dictionary form, part of speech, form, type).
+GLUED = {("いたん", "いたむ"): [("い", "いる", "動詞", "連用形", "一段"), ("た", "た", "助動詞", "基本形", "特殊・タ")],
+         ("くるん", "くるむ"): [("くる", "くる", "動詞", "基本形", "カ変・クル")], ("すん", "すむ"): [("す", "する", "動詞", "基本形", "サ変・スル")],
+         ("あん", "あむ"): [("あ", "ある", "動詞", "基本形", "五段・ラ行")], ("もん", "もむ"): []}
 VARIANTS = {"ばか野郎": "馬鹿野郎", "バカ野郎": "馬鹿野郎", "バーカ": "馬鹿", "ばーか": "馬鹿", "うーむ": "うむ", "ふーむ": "うむ", "ふーん": "ふん", "本当は": "本当"}
-COMMANDS = {"よせ": ("よす", "imperative"), "やめろ": ("やめる", "imperative"), "出ろ": ("出る", "imperative"), "参ろう": ("参る", "volitional")}
+# Verb forms that Janome takes for something else: よせ is a command (stop it!), not a move in the game of go.
+COMMANDS = {"よせ": ("よす", "imperative"), "やめろ": ("やめる", "imperative"), "出ろ": ("出る", "imperative"), "参ろう": ("参る", "volitional"),
+            "聞け": ("聞く", "imperative"), "取れ": ("取る", "imperative"), "知れ": ("知る", "imperative"), "行け": ("行く", "imperative")}
+# Commands too, but after を they are the unfinished "doing it, …" of another verb: 計画を立て、….
+COMMANDS_ALONE = {"立て": ("立つ", "imperative"), "進め": ("進む", "imperative"), "休め": ("休む", "imperative"), "どけ": ("どく", "imperative"), "落ち着け": ("落ち着く", "imperative")}
+# Kana runs that spell a dictionary expression by accident: 戦もないし is not "or", いいかも is not "easy prey".
+NOT_EXPRESSIONS = {"これは", "それは", "あれは", "やろう", "ないし", "いいかも", "もんじゃ", "連れて", "ならない", "ならん"}
 SLANG = {"すげえ": "すごい", "すっげえ": "すごい", "すげー": "すごい", "やべえ": "やばい", "やべー": "やばい", "うめえ": "うまい", "うるせえ": "うるさい",
-         "うるせー": "うるさい", "でけえ": "でかい", "でっけえ": "でかい", "ひでえ": "ひどい", "いてえ": "いたい", "いてっ": "いたい", "こええ": "こわい", "つええ": "つよい",
+         "うるせー": "うるさい", "でけえ": "でかい", "でっけえ": "でかい", "ひでえ": "ひどい", "いてえ": "いたい", "いってえ": "いたい", "いてっ": "いたい", "こええ": "こわい", "つええ": "つよい",
          "はええ": "はやい", "ねえ": "ない", "ねー": "ない", "てめえ": "てめえ", "きたねえ": "きたない", "あぶねえ": "あぶない", "しょうがねえ": "しょうがない",
          "くだらねえ": "くだらない", "とんでもねえ": "とんでもない", "わりい": "わるい", "すまねえ": "すまない", "つまんねえ": "つまらない", "めんどくせえ": "めんどくさい",
          "くせえ": "くさい", "いい": "いい", "いー": "いい", "汚え": "汚い", "痛え": "痛い", "怖え": "怖い", "凄え": "凄い", "強え": "強い", "早え": "早い",
          "速え": "速い", "高え": "高い", "臭え": "臭い", "酷え": "酷い", "危ねえ": "危ない", "熱い": "熱い", "熱ちい": "熱い", "あちい": "あつい"}
 
 
-SLANG_WORD = re.compile("|".join(sorted((re.escape(k) for k, v in SLANG.items() if k != v and len(k) >= 3 and KANA_ONLY.match(k)), key=len, reverse=True)))
+# These also end other words: 言いてえ is "want to say", 歩いてった "walked off". They are words of their own only after a pause,
+# a particle (頭がいてえ) or a part of the body (頭いてえ).
+OWN = ("いってえ", "いてえ", "いてっ(?![ぁ-んー])", "はええ", "わりい", "こええ", "つええ")
+SLANG_WORD = re.compile("|".join(sorted((re.escape(k) for k, v in SLANG.items() if k != v and len(k) >= 3 and KANA_ONLY.match(k) and not re.fullmatch("|".join(OWN), k)),
+                                        key=len, reverse=True)) +
+                        r"|(?:(?<![\u3400-\u9fff々ぁ-んー])|(?<=[がはものと超頭腹足腰]))(?:" + "|".join(OWN) + ")")
 
 
-OBLIGATION = re.compile(r"(?:なければ|なくては|ないと|ねば)(?:なら|いけ)(?:ない|ねえ|ません|ん|ず)|(?:なくちゃ|なきゃ|なけりゃ)(?:(?:なら|いけ)(?:ない|ねえ|ません|ん))?")
+OBLIGATION = re.compile(r"(?:なければ|なくては|ないと|ねば)(?:(?:なら|いけ)(?:ない|ねえ|ません|ん|ず)|ダメ|だめ|駄目)|"
+                        r"(?:なくっ?ちゃ|なきゃ|なけりゃ)あ?(?:(?:なら|いけ)(?:ない|ねえ|ません|ん)|ダメ|だめ|駄目)?")
+# After ては / ちゃ: 触れてはならない, 会っちゃダメ.
+PROHIBITION = re.compile(r"(?:なら|いけ)(?:ない|ねえ|ません|ん|ぬ)|いかん|ダメ|だめ|駄目")
 
 
 # A consonant kana three times or more: all but the last are stammering. Laughter (ははは) and cries are left alone.
@@ -207,6 +259,13 @@ class Rough:
         self.surface, self.base_form, self.reading = surface, lemma, surface
 
 
+class Part:
+    """A piece of a token that Janome has glued together."""
+    def __init__(self, surface, base="", pos="名詞,非自立,一般,*", form="*", kind="*"):
+        self.surface = self.reading = surface
+        self.base_form, self.part_of_speech, self.infl_form, self.infl_type = base or surface, pos, form, kind
+
+
 class Stammer:
     part_of_speech, infl_form, infl_type = "記号,一般,*,*", "*", "*"
 
@@ -216,6 +275,12 @@ class Stammer:
 
 def hiragana(text):
     return "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in text)
+
+
+def sound_note(text):
+    """（銃声）, （エルメェスの荒い息）: there is nothing besides the brackets, so this is the line itself and not who speaks."""
+    clean = inline_readings(MARKS.sub("", text))[0].strip()
+    return bool(clean) and not SPEAKER.sub("", clean).strip()
 
 
 def inline_readings(text):
@@ -266,8 +331,8 @@ class Dictionary:
                     score += 70
                 elif all(k[2] for k in entry["kanji"]):
                     score += 60
-            if form in USUAL and any(k[0] == USUAL[form] for k in entry["kanji"]):
-                score += 120
+            if form in USUAL and any(k[0] == USUAL[form] for k in entry["kanji"]) and not (form == "いる" and ichidan is False):
+                score += 120        # いらない is 要る
             if reading:
                 known = [k[0] for k in entry["kana"]]
                 if any(hiragana(k) == hiragana(reading) for k in known):
@@ -283,6 +348,8 @@ class Dictionary:
                 score -= 60 if first["pos"] and first["pos"][0] in ("prt", "int") else 0
             elif pos == "adv":
                 score += 40 if any(k.startswith("adv") for k in kinds) else 0
+            elif pos == "int":
+                score += 200 if "int" in kinds else -200
             if misc & {"arch", "obs", "rare", "dated"}:
                 score -= 60
             ranked.append((score, -index, entry))
@@ -290,13 +357,28 @@ class Dictionary:
         return [entry for _, _, entry in ranked]
 
 
+def typical_spellings(info):
+    """'esp. 旨い, 美味い' -> ['旨い', '美味い']. Notes about phrases ('usu. as 〜に泣く') say nothing about the spelling."""
+    found = re.findall(r"(?:^|; )(?:esp|usu|oft|often|mainly)\.?(?: written(?: as)?)? ([^a-z.…〜～;]+?)(?: when written with kanji)?(?=;|$)", info.replace(" or ", ", "))
+    return [word for words in found for word in re.split(r"[,\s]+", words)]
+
+
 def english_senses(entry, form, limit=4):
-    """Senses that apply to this spelling, those marked as typical for it first."""
+    """Senses that apply to this spelling. One marked "usu. 貼る" goes first for 貼る, a rarer spelling of its entry; one marked
+    "esp. 速い" goes last for the others (早い)."""
     chosen = [s for s in entry["senses"] if not s["only"] or form in s["only"] or KANA_ONLY.match(form)]
-    typical = [s for s in chosen if KANJI.search(form) and (form in s["info"] or form in s["only"])]
-    ordered = typical + [s for s in chosen if s not in typical]
+    main = not KANJI.search(form) or bool(entry["kanji"]) and entry["kanji"][0][0] == form
+    own = any(form in typical_spellings(sense["info"]) for sense in chosen)
+
+    def rank(sense):
+        spellings = typical_spellings(sense["info"]) if KANJI.search(form) else []
+        if form in spellings:
+            return 1 if main else 0
+        return 2 if spellings and (own or "esp." in sense["info"]) else 1
+    ordered = sorted(chosen, key=rank)
     ordered = [s for s in ordered if not set(s["misc"]) & {"arch", "obs"}] or ordered
-    return [", ".join(re.sub(r"\s*\([^)]*\)\s*", " ", gloss).strip() or gloss for gloss in s["en"][:3]) for s in ordered[:limit]]
+    # (not) at all: without that word it would be the opposite.
+    return [", ".join(re.sub(r"\s*\((?!not\b|no\b|nothing\b)[^)]*\)\s*", " ", gloss).strip() or gloss for gloss in s["en"][:3]) for s in ordered[:limit]]
 
 
 def russian_glosses(entry, limit=6):
@@ -320,7 +402,7 @@ def russian_glosses(entry, limit=6):
         text = re.sub(r"\[[^\]]*\]|[{}\[\]()～…【】].*$", "", text)
         text = re.sub(r"\s+([;,.])", r"\1", re.sub(r"\s+", " ", re.sub(r"^\d+\.\s*", "", text))).strip(" ;:,.")
         text = re.sub(r"[;,]\s*[а-я]$", "", text)
-        if re.search(r"[а-яё]{2}", text) and not JAPANESE.search(text) and text not in result and not re.match(r"(?:неперех|перех|см|ср)\b", text):
+        if re.search(r"[а-яё]{2}", text) and not JAPANESE.search(text) and text not in result and not re.match(r"(?:неперех|перех|см|ср)\b|как \d-й", text):
             result.append(text)
     return result[:limit]
 
@@ -359,16 +441,25 @@ class Words:
             reading = hiragana(token.reading) if token.reading != "*" else hiragana(self.kana(token.surface))
             result.append({"surface": token.surface, "start": start, "end": cursor, "pos": pos, "form": token.infl_form,
                            "ichidan": None if pos[0] != "動詞" else True if token.infl_type.startswith("一段") else False if token.infl_type.startswith("五段") else None,
-                           "lemma": token.base_form if token.base_form != "*" else token.surface, "reading": reading,
+                           "lemma": token.base_form if token.base_form != "*" else token.surface, "reading": reading, "type": token.infl_type, "glued": isinstance(token, Part),
                            "word": pos[0] != "記号" and bool(re.search(r"\w", token.surface)), "typed": False})
         if cursor < len(line):
             result.append(self.gap(line[cursor:], cursor))
+        result = self.repair(result)
         for index, token in enumerate(result):
             following = result[index + 1]["surface"] if index + 1 < len(result) else ""
             if token["surface"] == "金" and token["pos"][0] == "名詞" and (index == 0 or not result[index - 1]["word"] or result[index - 1]["pos"][0] != "名詞"):
                 token["reading"] = "かね"   # on its own it is money, not gold
             elif token["surface"] == "何" and re.match(r"[だでとのなじ]", following):
                 token["reading"] = "なん"
+            elif token["surface"] == "奴" and token["reading"] == "やっこ":
+                token["reading"] = "やつ"   # a guy, not a samurai's servant
+            elif token["surface"] == "君" and (index == 0 or not result[index - 1]["word"]):
+                token.update(reading="きみ", pos=["名詞", "代名詞", "一般", "*"])     # （弁護士）君は: not a suffix of the label
+            elif token["lemma"] == "空く" and token["reading"][:1] == "あ" and any("腹" in t["surface"] or "なか" in t["surface"] for t in result[max(0, index - 3):index]):
+                token["reading"] = "す" + token["reading"][1:]     # 腹が空いた
+            elif token["surface"] in ("来る", "来ら"):
+                token["reading"] = {"来る": "くる", "来ら": "こら"}[token["surface"]]    # not きたる
         for start, end, reading in marks:
             inside = [t for t in result if t["start"] >= start and t["end"] <= end]
             if inside and inside[0]["start"] == start and inside[-1]["end"] == end:
@@ -388,15 +479,86 @@ class Words:
     @staticmethod
     def gap(text, start):
         return {"surface": text, "start": start, "end": start + len(text), "pos": ["記号", "空白"], "form": "*", "ichidan": None, "lemma": text,
-                "reading": "", "word": False, "typed": False}
+                "reading": "", "type": "*", "word": False, "typed": False}
+
+    def repair(self, tokens):
+        """Janome was made for written Japanese. In speech it takes cries for verbs (うっ: 打つ), cuts やがる in two and
+        does not know adjectives in katakana (ヤバい)."""
+        result = []
+        for index, token in enumerate(tokens):
+            before, after = result[-1] if result else None, tokens[index + 1] if index + 1 < len(tokens) else None
+            surface, following = token["surface"], after["surface"] if after else ""
+            if before and before["word"] and token["word"]:
+                if surface == "じゃ" and token["pos"][0] == "接続詞" and not re.match("[なねあ]", following):
+                    token["pos"] = ["助動詞", "*", "*", "*"]     # わしじゃ
+                elif surface == "と" and token["pos"][0] == "フィラー":
+                    token["pos"] = ["助詞", "接続助詞", "*", "*"]
+                elif re.match("はい[らり]", surface) and token["lemma"] == "はいる" and before["pos"][0] == "名詞":     # それはいりません
+                    result.append({**token, "surface": "は", "end": token["start"] + 1, "reading": "は", "lemma": "は", "pos": ["助詞", "係助詞", "*", "*"], "form": "*", "ichidan": None})
+                    token = {**token, "surface": surface[1:], "start": token["start"] + 1, "reading": surface[1:], "lemma": "いる"}
+                    surface = token["surface"]
+                if token["type"] == "特殊・タ" and surface[0] == "だ" and before["form"] == "連用タ接続" and re.match("五段・[ナマバガ]行", before["type"]):
+                    token["lemma"] = "た"        # 死んだ, 泳いだ: the same ending as in 食べた, not the copula
+                elif token["lemma"] == "いやがる" and before["pos"][1] == "接続助詞":
+                    bound = {**token, "pos": ["動詞", "非自立", "*", "*"]}      # なっていやがった
+                    result.append({**bound, "surface": "い", "end": token["start"] + 1, "reading": "い", "lemma": "いる", "form": "連用形", "ichidan": True})
+                    token = {**bound, "surface": surface[1:], "start": token["start"] + 1, "reading": surface[1:], "lemma": "やがる"}
+                elif before["surface"] == "や" and len(result) > 1 and result[-2]["word"] and re.fullmatch("が(?:[らりるれろっん]|りゃ)", surface):
+                    ending = surface[1:]
+                    form = {"ら": "未然形", "り": "連用形", "れ": "仮定形" if following == "ば" else "命令ｅ", "ろ": "未然ウ接続", "っ": "連用タ接続"}.get(ending, "基本形")
+                    self.as_verb(result[-2])
+                    before.update(surface="や" + surface.rstrip("ん"), end=token["end"] - surface.count("ん"), reading="や" + surface.rstrip("ん"), lemma="やがる",
+                                  pos=["動詞", "非自立", "*", "*"], form=form, ichidan=False, type="五段・ラ行")
+                    if ending != "ん":
+                        continue
+                    token = {**token, "surface": "ん", "start": token["end"] - 1, "reading": "ん", "lemma": "ん", "pos": ["名詞", "非自立", "一般", "*"]}  # やってやがんだ
+                elif surface in ("い", "いん", "いが", "いと") and re.fullmatch("[ァ-ヶー]{2,}", before["surface"]) and self.dictionary.entries(before["surface"] + "い"):
+                    before.update(surface=before["surface"] + "い", end=before["end"] + 1, reading=before["reading"] + "い", lemma=before["surface"] + "い",
+                                  pos=["形容詞", "自立", "*", "*"], form="基本形", type="形容詞・アウオ段")
+                    if surface == "い":
+                        continue
+                    particle = {"ん": ["名詞", "非自立", "一般", "*"], "が": ["助詞", "接続助詞", "*", "*"], "と": ["助詞", "格助詞", "引用", "*"]}[surface[1]]
+                    token = {**token, "surface": surface[1], "start": token["start"] + 1, "reading": surface[1], "lemma": surface[1], "pos": particle, "form": "*", "type": "*"}
+            if surface == "まえ" and token["pos"][0] == "動詞":
+                token.update(pos=["名詞", "副詞可能", "*", "*"], lemma="まえ", form="*", ichidan=None)       # 旅行のまえに: 前
+            if token["lemma"] == "いる" and token["ichidan"] is False and (surface[:2] not in ("いら", "いり") or surface == "いりゃ"):
+                token["ichidan"] = True     # いれば is "if there is" far more often than "if needed"
+            # A verb in this form is always followed by た or て: うっ… is not one. But する and やる shrink before a particle
+            # (やっから), and すっ転ぶ is one verb.
+            cut_off = token["form"] == "連用タ接続" and surface[-1] != "ん" and not re.match("[ただてでちじとどつ]", following)
+            if cut_off and after and after["word"]:
+                cut_off = after["pos"][0] not in ("助詞", "名詞") and not (len(after["surface"]) > 1 and self.dictionary.entries(surface + after["lemma"]))
+            groan = token["form"] == "連用ゴザイ接続" and not re.match("[ご御存]", following) or re.fullmatch(r"([あいうえお])\1{2,}", surface)     # うう, おおお
+            if (cut_off or groan) and token["pos"][0] in ("動詞", "形容詞") and KANA_ONLY.match(surface) and surface != "っ":
+                token.update(pos=["感動詞", "*", "*", "*"], lemma=surface, form="*", ichidan=None, cry=True)
+            result.append(token)
+        return result
+
+    def as_verb(self, token):
+        """待ちやがれ, 作りやがった: before やがる there is always a verb, even if its stem is also a noun."""
+        surface = token["surface"]
+        stem = "うくぐすつぬぶむる"["いきぎしちにびみり".find(surface[-1])] if surface[-1] in "いきぎしちにびみり" else ""
+        for lemma, code in ((surface[:-1] + stem, "v5"), (surface + "る", "v1")) if token["pos"][0] == "名詞" else ():
+            if any(kind.startswith(code) for entry in self.dictionary.entries(lemma) for sense in entry["senses"] for kind in sense["pos"]):
+                token.update(pos=["動詞", "自立", "*", "*"], lemma=lemma, form="連用形", ichidan=code == "v1")
+                return
 
     def cut(self, text):
-        for token in self.tokenize(text):
-            if token.surface in SPLIT:      # Janome's dictionary has the extinct adverb ここだ
-                for part in SPLIT[token.surface]:
-                    yield from self.tokenize(part)
-            else:
-                yield token
+        # 何を言い|やがる: together Janome sees いやがる, to dislike. In うるせえ|んだ it sees a verb えむ, in 離れねえ|と the filler えと.
+        for part in re.split(r"(?<=[\u3400-\u9fff]い)(?=やが[らりるれろっん])|(?<=[ねえせてめ]え)(?=ん(?:だ|です|とこ|ち))|(?<=[ねめ]え)(?=と)", text):
+            tokens = list(self.tokenize(part))
+            for index, token in enumerate(tokens):
+                before, following = tokens[index - 1].surface if index else "", tokens[index + 1].surface if index + 1 < len(tokens) else ""
+                if token.surface in SPLIT:      # Janome's dictionary has the extinct adverb ここだ
+                    for piece in SPLIT[token.surface]:
+                        yield from self.tokenize(piece)
+                elif (token.surface, token.base_form) in GLUED and re.match("[だでじ]", following) and \
+                        not (token.surface == "すん" and before in ("", "は", "が", "も", "もう")):       # 話はすんだ: 済む
+                    for surface, lemma, kind, form, inflection in GLUED[token.surface, token.base_form]:
+                        yield Part(surface, lemma, kind + (",非自立,*,*" if before in ("て", "で") else ",自立,*,*"), form, inflection)
+                    yield Part("もん" if token.surface == "もん" else "ん")
+                else:
+                    yield token
 
     def pieces(self, line):
         """Rough adjectives (すげえ, うるせえ) and stammering (ててててめえ) confuse Janome: cut them out before it sees the line."""
@@ -419,17 +581,23 @@ class Words:
         for j in range(limit, i, -1):
             last, middle = tokens[j], tokens[i + 1:j + 1]
             surface = "".join(t["surface"] for t in tokens[i:j + 1])
-            forms = [surface]
+            forms, following = [surface], tokens[j + 1] if j + 1 < len(tokens) else None
             if last["pos"][0] in ("動詞", "形容詞", "助動詞") and last["lemma"] != last["surface"]:
                 forms.append("".join(t["surface"] for t in tokens[i:j]) + last["lemma"])
+                if last["pos"][0] == "動詞" and following and (following["pos"][0] == "助動詞" or following["surface"] in ("て", "で")):
+                    forms.pop(0)    # 気をつけて is 気をつける, not the order 気をつけ "attention!"
             if surface.endswith("ねえ") or surface.endswith("ねぇ"):
                 forms.append(surface[:-2] + "ない")
             for form in forms:
                 if last["pos"][0] == "助詞" and last["pos"][1] in ("格助詞", "係助詞", "終助詞", "連体化") and len(middle) == 1 and not KANA_ONLY.match(form):
                     continue  # 体の, 目が: a noun with a particle, not an expression
                 entries = self.dictionary.find(form)
-                if not entries or form in ("これは", "それは", "あれは") or re.search(r"(?:なくては|なくちゃ|なきゃ|なければ|ないと)$", form):
+                if not entries or form in NOT_EXPRESSIONS or re.search(r"(?:なくては|なくちゃ|なきゃ|なければ|ないと)$", form):
                     continue
+                if last["surface"] in ("て", "で") and tokens[j - 1]["pos"][0] == "動詞" and following and form != "おいで" and \
+                        (following["pos"][0] == "助動詞" or following["pos"][:2] == ["動詞", "非自立"]) and \
+                        (head["pos"][0] in ("動詞", "名詞") or re.fullmatch("[こそあど]うして|ああして", form) and following["lemma"] == "いる"):
+                    continue  # 決まってます, どうしていた: a form of the verb, not the adverb "always" or "why"
                 entry = entries[0]
                 if all(set(s["misc"]) & {"arch", "obs", "rare"} for s in entry["senses"]):
                     continue  # ここだ "how much" died out; this is ここ + だ
@@ -443,8 +611,9 @@ class Words:
                 grammar = any(t["pos"][0] in ("助詞", "助動詞") for t in middle)
                 if KANA_ONLY.match(form) and form not in FIXED:
                     usual = not entry["kanji"] or any("uk" in s["misc"] for s in entry["senses"])
-                    # Kana runs coincide by accident: only usual kana words of some length.
-                    if len(form) < 3 or not usual or not (common or "exp" in kinds) or (grammar and not kinds & {"exp", "conj", "adv", "int"}):
+                    # Kana runs coincide by accident: only usual kana words of some length. ムカつく is no accident.
+                    slang = re.match("[ァ-ヶー]{2,}[ぁ-ん]", form)
+                    if len(form) < 3 or not usual or not (common or "exp" in kinds or slang) or (grammar and not kinds & {"exp", "conj", "adv", "int"}):
                         continue
                 elif grammar and not (kinds & {"exp", "adv", "conj", "int"} or common):
                     continue
@@ -459,10 +628,10 @@ class Words:
         def is_(index, *surfaces):
             return index < len(tokens) and tokens[index]["surface"] in surfaces
 
-        def obligation(index):
-            """How many morphemes from `index` say "must": なければならない, なくちゃいけない, なきゃ…"""
+        def spells(pattern, index):
+            """How many morphemes from `index` make the pattern: なければならない, なくちゃいけない, なきゃ…"""
             for count in range(min(7, len(tokens) - index), 0, -1):
-                if OBLIGATION.fullmatch("".join(t["surface"] for t in tokens[index:index + count])):
+                if pattern.fullmatch("".join(t["surface"] for t in tokens[index:index + count])):
                     return count
             return 0
 
@@ -477,7 +646,7 @@ class Words:
                 forms.append("oku")
             elif kind == "動詞" and sub == "接尾" and lemma in ("れる", "られる"):
                 forms.append("passive")
-            elif kind == "動詞" and sub == "接尾" and lemma in ("せる", "させる"):
+            elif kind == "動詞" and sub == "接尾" and lemma in ("せる", "させる", "す"):
                 forms.append("causative")
             elif kind == "動詞" and sub == "接尾" and lemma == "がる":
                 forms.append("garu")
@@ -489,10 +658,10 @@ class Words:
                 forms.append("iku")  # 持ってって = 持って行って
                 j += 1
             elif kind == "助動詞" and lemma == "た":
-                forms.append("tara" if nxt["form"] == "仮定形" else "past")
-            elif kind == "助動詞" and lemma in ("ない", "ぬ", "ん") and obligation(j + 1):
+                forms += ["tara"] if nxt["form"] == "仮定形" else ["past", "darou"] if nxt["form"] == "未然形" else ["past"]  # 言ったろ
+            elif kind == "助動詞" and lemma in ("ない", "ぬ", "ん") and spells(OBLIGATION, j + 1):
                 forms.append("must")  # 行かなければならない, 捜さなくてはいけません, 帰らなきゃ
-                j += obligation(j + 1)
+                j += spells(OBLIGATION, j + 1)
                 break
             elif kind == "助動詞" and lemma in ("ない", "ぬ", "ん"):
                 forms.append("zu" if surface in ("ず", "ずに") else "slang_nai" if surface in ("ねえ", "ねぇ") else "neg")
@@ -500,7 +669,11 @@ class Words:
                 forms.append("polite")
             elif kind == "助動詞" and lemma == "たい":
                 forms.append("want")
-            elif kind == "助動詞" and lemma in ("う", "よう", "まい"):
+            elif kind == "助動詞" and lemma == "まい":
+                forms.append("mai")
+            elif kind == "助動詞" and lemma == "う" and (forms[-1:] == ["darou"] or tokens[j]["pos"][0] == "形容詞"):
+                forms += [] if forms[-1:] == ["darou"] else ["darou"]    # 言ったろう, つらかろう: a guess, not an intention
+            elif kind == "助動詞" and lemma in ("う", "よう"):
                 if is_(j + 2, "と") and j + 3 < len(tokens) and tokens[j + 3]["lemma"] == "する":
                     forms.append("tosuru")  # 死のうとする
                     j += 2
@@ -508,6 +681,8 @@ class Words:
                     forms.append("volitional")
             elif kind == "助動詞" and lemma == "らしい":
                 break  # shown as its own piece of grammar
+            elif kind == "助詞" and surface == "で" and forms[-1:] == ["neg"] and not is_(j + 2, "は", "も", "くれ", "ほしい", "ください", "下さい", "いる", "い", "おく", "おい"):
+                forms[-1] = "naide"     # しゃべらないで！
             elif kind == "助詞" and surface in ("て", "で") and sub == "接続助詞":
                 if j + 2 < len(tokens) and tokens[j + 2]["lemma"] in AFTER_TE and tokens[j + 2]["pos"][0] in ("動詞", "形容詞") and \
                         (tokens[j + 2]["pos"][1] == "非自立" or tokens[j + 2]["lemma"] in ("ほしい", "欲しい", "くれる", "もらう")):
@@ -520,15 +695,26 @@ class Words:
                 elif is_(j + 2, "も"):
                     forms.append("temo")
                     j += 1
+                elif is_(j + 2, "は") and spells(PROHIBITION, j + 3):
+                    forms.append("mustnot")
+                    j += 2 + spells(PROHIBITION, j + 3)
+                    break
                 elif is_(j + 2, "は"):
                     forms.append("tewa")
                     j += 1
+                elif j + 2 < len(tokens) and (tokens[j + 2]["pos"][0] == "助動詞" and tokens[j + 2]["lemma"] in ("ます", "ない", "た") or
+                                              tokens[j + 2]["pos"][0] == "動詞" and tokens[j + 2]["lemma"] in ("やがる", "られる")):
+                    forms.append("progress")    # 知ってます, 見てねえ, 住んでた, 言ってやがる: い is dropped
                 else:
                     # 寝てんの? = 寝ているの?
                     forms.append("progress" if j + 2 < len(tokens) and tokens[j + 2]["surface"].startswith("ん") else "te")
                     j += 1
                     break
-            elif kind == "助詞" and surface in ("ちゃ", "じゃ") and sub == "接続助詞":
+            elif kind == "助詞" and surface in ("ちゃ", "じゃ", "ちゃあ", "じゃあ") and sub == "接続助詞" and spells(PROHIBITION, j + 2):
+                forms.append("mustnot")
+                j += 1 + spells(PROHIBITION, j + 2)
+                break
+            elif kind == "助詞" and surface in ("ちゃ", "じゃ", "ちゃあ", "じゃあ") and sub == "接続助詞":
                 forms.append("tewa")
             elif kind == "助詞" and surface == "ば":
                 forms.append("ba")
@@ -573,8 +759,14 @@ class Words:
     def grammar(self, tokens, i):
         if tokens[i]["surface"] in FIXED and (i == 0 or not tokens[i - 1]["word"]) and tokens[i]["pos"][0] not in ("助詞", "助動詞"):
             return None
+        inside = i > 0 and tokens[i - 1]["word"]
+        if tokens[i]["pos"][0] == "動詞" and tokens[i]["surface"] == "なら":
+            return None         # 自由にならない: なる, not "if"
+        if inside and re.fullmatch("よおー*", tokens[i]["surface"]):
+            return i, "よ"       # 情けねえよお
         if tokens[i]["pos"][0] not in ("助詞", "助動詞") and tokens[i]["pos"][1] not in ("非自立", "接尾", "副詞可能") and \
-                tokens[i]["surface"] not in ("じゃん", "だって", "でしょ", "だろ", "んじゃ", "かも", "けん", "べ", "だべ", "もん"):
+                tokens[i]["surface"] not in ("じゃん", "だって", "でしょ", "だろ", "んじゃ", "かも", "けん", "べ", "だべ", "もん") and \
+                not (inside and tokens[i]["surface"] in ("とこ", "だい")):
             return None
         if tokens[i]["pos"][1] == "接尾" and (i == 0 or not tokens[i - 1]["word"]):
             return None
@@ -584,7 +776,25 @@ class Words:
             surface = "".join(t["surface"] for t in tokens[i:j + 1])
             if surface in GRAMMAR:
                 return j, surface
-        return None
+        drawn = re.sub(r"[ーぁぃぅぇぉっ～]+$", "", tokens[i]["surface"])      # よー, ねー
+        return (i, drawn) if tokens[i]["pos"][0] == "助詞" and drawn in GRAMMAR else None
+
+    @staticmethod
+    def particle(tokens, key):
+        """A piece of grammar as a word of the line; key: how GRAMMAR spells it."""
+        kind = tokens[0]["pos"]
+        english, russian = ROLES.get((key, kind[1])) or ROLES.get((key, kind[0])) or GRAMMAR[key]
+        surface = "".join(t["surface"] for t in tokens)
+        return {"surface": surface, "kind": "grammar", "lemma": key, "reading": surface, "forms": [], "kanji": "",
+                "parts": [[t["surface"], t["reading"]] for t in tokens], "en": [english], "ru": [russian], "pos": ["grammar", "грамматика"]}
+
+    def cry(self, token, inside):
+        """うっ, ひっ, おおっ (see repair): a word only when it is known as a cry, otherwise just a sound."""
+        bare = re.sub(r"[ーっッ～ぁぃぅぇぉ]+$", "", token["surface"])
+        if inside and bare and bare in "かなねよさぞぜわの":
+            return self.particle([token], bare)     # 来るのかっ, いいなっ
+        word = self.describe([token], [], token["surface"], "int")
+        return word if word.get("fixed") or word["pos"][0] == "interjection" else {"surface": token["surface"], "kind": "text", "parts": [[token["surface"], ""]]}
 
     # --- lookup --------------------------------------------------------------------------
     def resolve(self, lemma, reading, pos, surface="", ichidan=None):
@@ -618,7 +828,12 @@ class Words:
         """Everything known about one word: its entry, reading, form."""
         surface = "".join(t["surface"] for t in tokens)
         word = self.explain(tokens, forms, lemma, pos, surface)
-        fixed = FIXED.get(surface) or (FIXED.get(word["lemma"]) if not forms else None) or BASIC.get(word["lemma"])
+        role = FIXED_ROLES.get((surface, tokens[0]["pos"][1]))
+        if role:
+            word["fixed"] = list(role)
+            return word
+        needed = word["lemma"] == "いる" and tokens[0]["ichidan"] is False       # いらない: 要る
+        fixed = (FIXED.get(surface) if not tokens[0].get("glued") else None) or (FIXED.get(word["lemma"]) if not forms else None) or (BASIC.get(word["lemma"]) if not needed else None)
         if fixed:
             word["fixed"] = list(fixed)
             if word["lemma"] in BASIC:
@@ -631,7 +846,16 @@ class Words:
     def explain(self, tokens, forms, lemma, pos, surface):
         head = tokens[0]
         dictionary_reading = head["reading"] if len(tokens) == 1 and head["lemma"] == head["surface"] else ""
-        entry, matched, label = self.resolve(lemma, dictionary_reading, pos, surface, head["ichidan"])
+        hint = dictionary_reading or (self.dictionary_form(head) if pos in ("verb", "adj") and lemma == head["lemma"] else "")
+        entry, matched, label = self.resolve(lemma, hint, pos, surface, head["ichidan"])
+        if pos == "verb" and not forms and re.sub(r"[ーっッ～ぁぃぅぇぉ]+$", "", surface) == lemma[:-1]:
+            # 離せ！ Janome sees 離せる "can let go", but that never ends in 離せ: it is a command.
+            if label == "potential":
+                label = "imperative"
+            elif entry and any(gloss.startswith(("to be able to", "to be possible to")) for sense in entry["senses"][:2] for gloss in sense["en"]):
+                plain, form, _ = self.resolve(lemma[:-2] + GODAN.get(lemma[-2:-1], ""), "", pos, "", False)
+                if plain and any(code.startswith("v5") for sense in plain["senses"] for code in sense["pos"]):
+                    entry, matched, label = plain, form, "imperative"
         if label:
             forms.insert(0, label)
         word = {"surface": surface, "lemma": matched if entry else lemma, "forms": forms, "kind": "word",
@@ -650,7 +874,7 @@ class Words:
                 self.reread(word, head, matched, main)
                 exact = main
         word["reading"] = matched if KANA_ONLY.match(matched) else hiragana(exact or main)
-        if pos in ("verb", "adj") and not exact and not KANA_ONLY.match(matched) and not head["typed"]:
+        if pos in ("verb", "adj") and not exact and not KANA_ONLY.match(matched) and not head["typed"] and matched != "来る":     # 来た is きた, 来ない こない
             self.check_stem(word, head, matched, readings)
         # A word written in kana: show the usual kanji too, it helps to recognise it later.
         kanji = next((k[0] for k in entry["kanji"] if not k[2]), "")
@@ -665,14 +889,20 @@ class Words:
         word["ru"] = russian_glosses(entry)
         return word
 
-    def dictionary_reading(self, word):
+    @staticmethod
+    def dictionary_reading(word):
         """Reading of the dictionary form, whatever form the line has."""
-        entry = next((e for e in self.dictionary.find(word["lemma"]) if any(k[0] == word["lemma"] for k in e["kanji"] + e["kana"])), None)
-        if KANA_ONLY.match(word["lemma"]):
-            return hiragana(word["lemma"])
-        if word["surface"] == word["lemma"] or not entry:
-            return word["reading"]
-        return hiragana(entry["kana"][0][0])
+        return hiragana(word["lemma"]) if KANA_ONLY.match(word["lemma"]) else word["reading"]
+
+    @staticmethod
+    def dictionary_form(head):
+        """How the dictionary form is read, judging by the form in the line: 潜っ/もぐっ -> もぐる. "" when it cannot be told."""
+        lemma = head["lemma"]
+        okurigana = re.search(r"[\u3040-\u309f]*$", lemma).group()
+        stem, rest = lemma[:len(lemma) - len(okurigana)], hiragana(head["surface"][len(lemma) - len(okurigana):])
+        if not stem or not okurigana or not head["surface"].startswith(stem) or not head["reading"].endswith(rest):
+            return ""
+        return head["reading"][:len(head["reading"]) - len(rest)] + okurigana
 
     @staticmethod
     def reread(word, head, lemma, reading):
@@ -699,13 +929,19 @@ class Words:
         self.reread(word, head, lemma, readings[0][0])
 
     # --- the line ------------------------------------------------------------------------
+    def rows(self, text, names=()):
+        """The rows of a whole subtitle, each a list of words."""
+        note = sound_note(text)
+        return [self.line(row, names, note) for row in text.split("\n")]
+
     @lru_cache(maxsize=2048)
-    def line(self, text, names=()):
-        """Words and the text between them, in order. names: ((japanese, spelling), …) of characters and places."""
+    def line(self, text, names=(), note=False):
+        """Words and the text between them, in order. names: ((japanese, spelling), …) of characters and places.
+        note: what is in the brackets is the line itself (sound_note), not who speaks."""
         clean, marks = inline_readings(text)
         tokens = self.morphemes(clean, marks)
         known = {ja: spelling for ja, spelling in names}
-        speakers = [(m.start(), m.end()) for m in SPEAKER.finditer(clean)]
+        speakers = [(m.start(), m.end()) for m in SPEAKER.finditer(clean)] if not note else []
         result, i = [], 0
         while i < len(tokens):
             token = tokens[i]
@@ -752,25 +988,30 @@ class Words:
                 result.append({"surface": token["surface"], "kind": "text", "parts": [[token["surface"], ""]]})
                 i += 1
                 continue
-            run = self.fixed_run(tokens, i) if i == 0 or not tokens[i - 1]["word"] or token["pos"][0] == "名詞" else None
+            run = self.fixed_run(tokens, i) if i == 0 or not tokens[i - 1]["word"] or token["pos"][0] in ("名詞", "接頭詞") else None
             if run is not None:
                 merged = {**token, "surface": clean[token["start"]:tokens[run]["end"]], "end": tokens[run]["end"], "form": "*", "ichidan": None, "pos": ["感動詞", "*", "*", "*"]}
                 merged.update(lemma=merged["surface"], reading=hiragana(merged["surface"]))
                 result.append(self.describe([merged], [], merged["surface"], ""))
                 i = run + 1
                 continue
-            if token["surface"] in COMMANDS and (i + 1 >= len(tokens) or not tokens[i + 1]["word"] or tokens[i + 1]["pos"][0] == "助詞"):
-                lemma, form = COMMANDS[token["surface"]]
-                result.append(self.describe([{**token, "lemma": lemma}], [form], lemma, "verb"))
+            if token.get("cry"):
+                result.append(self.cry(token, i > 0 and tokens[i - 1]["word"]))
+                i += 1
+                continue
+            command = COMMANDS.get(token["surface"])
+            if token["surface"] in COMMANDS_ALONE and (i == 0 or not tokens[i - 1]["word"] or tokens[i - 1]["pos"][0] == "助詞" and tokens[i - 1]["surface"] != "を"):
+                command = COMMANDS_ALONE[token["surface"]]
+            if command and (i + 1 >= len(tokens) or not tokens[i + 1]["word"] or re.fullmatch("よ.*|や|と|って", tokens[i + 1]["surface"]) and tokens[i + 1]["pos"][0] == "助詞"):
+                lemma, form = command
+                spoken = {"立て": "たて"}.get(token["surface"], token["reading"])     # not だて, as in 二階立て
+                result.append(self.describe([{**token, "lemma": lemma, "reading": spoken}], [form], lemma, "verb"))
                 i += 1
                 continue
             piece = self.grammar(tokens, i)
             if piece:
-                j, surface = piece
-                english, russian = ROLES.get((surface, token["pos"][1]), GRAMMAR[surface])
-                result.append({"surface": surface, "kind": "grammar", "lemma": surface, "reading": surface, "forms": [], "kanji": "",
-                               "parts": [[t["surface"], t["reading"]] for t in tokens[i:j + 1]], "en": [english], "ru": [russian],
-                               "pos": ["grammar", "грамматика"]})
+                j, key = piece
+                result.append(self.particle(tokens[i:j + 1], key))
                 i = j + 1
                 continue
             j, forms = i, []
@@ -786,9 +1027,12 @@ class Words:
                     lemma = "降る"
                 pos = {"動詞": "verb", "形容詞": "adj", "名詞": "noun", "副詞": "adv"}.get(token["pos"][0], "")
                 verbal = token["pos"][0] in ("動詞", "形容詞")
+                if token["pos"][0] == "助動詞" and lemma in ("ある", "ござる"):
+                    pos, verbal = "verb", True      # もんじゃありません
                 if token["pos"][0] == "接頭詞" and i + 1 < len(tokens) and tokens[i + 1]["word"]:
                     j, lemma = i + 1, token["surface"] + tokens[i + 1]["lemma"]  # ぶっ+飛ぶ, お+金
                     verbal = tokens[j]["pos"][0] in ("動詞", "形容詞")
+                    pos = "verb" if tokens[j]["pos"][0] == "動詞" else pos
                 elif token["pos"][0] == "名詞" and token["pos"][1] in ("サ変接続", "一般") and i + 1 < len(tokens) and tokens[i + 1]["lemma"] in ("する", "できる") \
                         and tokens[i + 1]["pos"][0] == "動詞":
                     j, verbal = i + 1, True
@@ -801,14 +1045,14 @@ class Words:
                     (token["surface"] not in FIXED or i > 0 and tokens[i - 1]["word"]):
                 lemma, pos, verbal = SLANG[token["surface"]], "adj", False
                 forms.append("rough")
-            if verbal and tokens[j]["form"].startswith("命令"):
+            if verbal and tokens[j]["form"].startswith("命令") and not (found and lemma == clean[token["start"]:tokens[j]["end"]]):
                 forms.append("imperative")
             end = self.tail(tokens, j, forms, verbal)
             if end == j and verbal and tokens[j]["pos"][0] == "形容詞" and tokens[j]["form"] == "連用テ接続" and not forms:
                 forms.append("adverb")
             word = self.describe(tokens[i:end + 1], forms, lemma, pos)
             if not word.get("fixed") and (re.fullmatch(r"[ーっッ～ぁぃぅぇぉァィゥェォ]+", word["surface"]) or
-                                          len(word["surface"]) == 1 and KANA_ONLY.match(word["surface"])):
+                                          KANA_ONLY.match(word["surface"]) and min(len(word["surface"]), len(word["lemma"])) == 1):
                 word = {"surface": word["surface"], "kind": "text", "parts": [[word["surface"], ""]]}  # う… うが…: a moan
             result.append(word)
             i = end + 1

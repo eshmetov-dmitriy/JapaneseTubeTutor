@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from jtt_context import StoryContext
 from jtt_lines import Lines, Model
-from jtt_words import Dictionary, Words, russian_glosses, english_senses
+from jtt_words import KANJI, Dictionary, Words, english_senses, hiragana, russian_glosses
 from janome.tokenizer import Tokenizer
 from pykakasi import kakasi
 
@@ -97,25 +97,46 @@ class Reader:
         return json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
 
     def find_word(self, word, context=""):
-        """The word of the line that is `word` or contains it (知っ in 知ってる), with its dictionary entry."""
+        """The word of the line that is `word` or contains it (知っ in 知ってる): its dictionary entry, None for grammar."""
         if not self.words.dictionary.available:
             return None
-        rows = [w for row in (context or word).split("\n") for w in self.words.line(row) if w["kind"] == "word"]
-        match = next((w for w in rows if w["surface"] == word), None) or next((w for w in rows if any(p[0] == word for p in w["parts"])), None)
+        rows = [w for row in self.words.rows(context or word) for w in row if w["kind"] in ("word", "grammar")]
+        # は is the particle of the line, not a piece of 行かなくてはいけない: only the stem stands for the whole word.
+        match = next((w for w in rows if w["surface"] == word), None) or \
+            next((w for w in rows if w["kind"] == "word" and (w["parts"][0][0] == word or KANJI.search(word) and any(p[0] == word for p in w["parts"]))), None)
         if match is None:
-            rows = [w for w in self.words.line(word) if w["kind"] == "word"]
+            rows = [w for w in self.words.line(word) if w["kind"] in ("word", "grammar")]
             match = rows[0] if len(rows) == 1 else None
         if match is None or not match["en"]:
             return None
-        entry = next((e for e in self.words.dictionary.find(match["lemma"]) if english_senses(e, match["lemma"]) == match["en"]), None)
-        return {"entry": entry, "lemma": match["lemma"], "reading": self.words.dictionary_reading(match)} if entry else None
+        if match["kind"] == "grammar":
+            spoken = {"は": "わ", "へ": "え", "を": "お"}.get(match["lemma"], match["reading"])
+            return {"entry": None, "lemma": match["lemma"], "reading": spoken, "en": match["en"], "ru": match["ru"]}
+        lemma = match["lemma"]
+        entry = next((e for e in self.words.dictionary.find(lemma) if english_senses(e, lemma) == match["en"]), None)
+        if not entry:
+            return None
+        found = {"entry": entry, "lemma": lemma, "reading": self.words.dictionary_reading(match), "en": english_senses(entry, lemma, 6), "ru": russian_glosses(entry)}
+        if match["kanji"] and self.entry(lemma, lemma) != entry:
+            found["lemma"] = match["kanji"]     # いらない: 要る, or it would be the same card as いる "to be"
+        return found
+
+    def entry(self, lemma, reading):
+        """The dictionary entry that a saved word stands for."""
+        return next(iter(self.words.dictionary.find(lemma, reading)), None)
+
+    def same_word(self, saved, record, entry):
+        """Is it the word of the collection? Versions before 0.13 saved わかった as 分かる and ゲーム with another reading."""
+        if not entry or saved.get("targetLanguage") != record["targetLanguage"]:
+            return False
+        readings = {hiragana(k[0]) for k in entry["kana"]}
+        return hiragana(str(saved.get("reading", ""))) in readings and hiragana(record["reading"]) in readings and \
+            self.entry(str(saved.get("lemma", "")), str(saved.get("reading", ""))) == entry
 
     def lookup(self, word, context="", target="en"):
         found = self.find_word(word, context)
         if found:
-            meanings = russian_glosses(found["entry"]) if target == "ru" else english_senses(found["entry"], found["lemma"], 6)
-            if not meanings:
-                meanings = english_senses(found["entry"], found["lemma"], 6)
+            meanings = (found["ru"] if target == "ru" else found["en"]) or found["en"]
             return {"word": word, "lemma": found["lemma"], "reading": found["reading"], "romaji": self.kana(found["reading"])[1],
                     "meaning": "; ".join(meanings), "meanings": meanings, "context": context,
                     "contextRomaji": self.analyze(context or word)["romaji"], "targetLanguage": target}
@@ -195,20 +216,23 @@ class Vocabulary:
             if name and not MEDIA_NAME.match(name):
                 raise ValueError(key + " must be a plain media file name")
             record[key] = name
+        found = self.reader.find_word(word, context)
         timestamp = payload.get("timestamp", 0)
         record["timestamp"] = max(0, float(timestamp)) if isinstance(timestamp, (int, float)) and math.isfinite(timestamp) else 0
         record["id"] = hashlib.sha256((record["lemma"] + "|" + record["reading"] + "|" + target).encode()).hexdigest()[:20]
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         with self.lock:
             records = self.load()
-            existing = next((item for item in records if item.get("id") == record["id"]), None)
+            existing = next((item for item in records if item.get("id") == record["id"]), None) or \
+                next((item for item in records if self.reader.same_word(item, record, found and found["entry"])), None)
             observation = {key: record[key] for key in ("context", "contextRomaji", "source", "sourceTitle", "timestamp", "audio", "image")}
             if existing:
                 examples = existing.get("examples", [])
                 if observation not in examples:
                     examples.append(observation)
-                # Preserve manually edited fields and earlier examples when the same word is saved again.
-                for key in ("meaning", "explanation"):
+                # Preserve manually edited fields and earlier examples when the same word is saved again. Anki tells the
+                # cards apart by the word, so it stays as it was saved first.
+                for key in ("meaning", "explanation", "id", "lemma", "reading", "romaji"):
                     if existing.get(key):
                         record[key] = existing[key]
                 # A new save without media keeps the clip/picture of an earlier example.
@@ -313,8 +337,8 @@ def make_handler(reader, vocabulary, stories, lines):
                 if self.path == "/romanize":
                     text = string(data, "text", 4000)
                     # rows: whole words for the browser extension; lines: morphemes with romaji.
-                    rows = [[lines.show(word, "", "ru" if data.get("targetLanguage") == "ru" else "en") for word in reader.words.line(row)]
-                            for row in text.replace("\r", "").split("\n")] if reader.words.dictionary.available else []
+                    rows = [[lines.show(word, "", "ru" if data.get("targetLanguage") == "ru" else "en") for word in row]
+                            for row in reader.words.rows(text.replace("\r", ""))] if reader.words.dictionary.available else []
                     return self.reply(200, {"ok": True, **reader.analyze(text), "rows": rows})
                 if self.path == "/lookup":
                     return self.reply(200, {"ok": True, **reader.lookup(string(data, "word", 250), string(data, "context", 4000), "ru" if data.get("targetLanguage") == "ru" else "en")})
@@ -332,7 +356,7 @@ def make_handler(reader, vocabulary, stories, lines):
                     return self.reply(200, lines.at(string(data, "key", 64), number(data, "time"), string(data, "line", 4000),
                                                     "ru" if data.get("targetLanguage") == "ru" else "en", number(data, "delay", 0.0),
                                                     string(data, "wait", 8), string(data, "source", 8), string(data, "translation", 2000),
-                                                    data.get("prepare") is True))
+                                                    data["prepare"] is True if "prepare" in data else None))
                 if self.path == "/mode":
                     lines.mode(data.get("on") is True)
                     return self.reply(200, {"ok": True})

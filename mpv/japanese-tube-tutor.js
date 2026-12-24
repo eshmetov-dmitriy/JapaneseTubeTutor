@@ -24,7 +24,8 @@
     // The study mode (Ctrl+J) is off when mpv starts: only then do the local models run. Without it Japanese lines
     // still have furigana and people's translations, and videos in other languages never touch a model.
     var studying = false;
-    var translationAlways = false, revealedFor = null, breakdownFor = null, breakdownPaused = false;
+    // wantedFor: the line whose translation was asked for by hand; for it the model may be started.
+    var translationAlways = false, revealedFor = null, wantedFor = null, breakdownFor = null, breakdownPaused = false;
     var statePath = expand("~~state/japanese-tube-tutor.json");
 
     function expand(path) {
@@ -66,9 +67,10 @@
     }
     function saveState() {
         try {
+            // "#3" is the third track of this very file, not a language.
             utils.write_file("file://" + statePath, JSON.stringify({ enabled: options.enabled, "target-lang": options["target-lang"],
-                "hover-pause": options["hover-pause"], "auto-pause": options["auto-pause"], translationLanguage: translationLanguage,
-                translationAlways: translationAlways }));
+                "hover-pause": options["hover-pause"], "auto-pause": options["auto-pause"],
+                translationLanguage: translationLanguage.charAt(0) === "#" ? "" : translationLanguage, translationAlways: translationAlways }));
         } catch (_) {}
     }
     function shareState() {
@@ -98,11 +100,13 @@
     function show(result) {
         info = result;
         mp.commandv("script-message", "jtt-sync-subtitles");
+        if (wantedFor === lineKey() && onlyModelCan()) setStudying(true, true);
         render();
     }
     function subtitleChanged(_, text) {
         current = text || "";
         revealedFor = null;
+        wantedFor = null;
         if (breakdownFor !== null) closeBreakdown();
         selected = null;
         card = null;
@@ -246,14 +250,17 @@
             var language = shortLanguage(track.lang);
             return language === options["target-lang"] ? 0 : language === "en" ? 1 : language === "ru" ? 2 : 3;
         };
-        // Picture subtitles (PGS, DVD) have no text. Forced tracks hold only the signs.
+        // Picture subtitles (PGS, DVD) have no text. Forced tracks hold only the signs, and so do "Signs & Songs",
+        // but not "Full subtitles + signs".
         var tracks = translationTracks().filter(function (track) {
-            return !/pgs|dvd|dvb|xsub/i.test(track.codec || "") && !track.forced && !/sign|song|надпис|форс|forced/i.test(track.title || "");
+            var title = (track.title || "").toLowerCase();
+            return !/pgs|dvd|dvb|xsub/i.test(track.codec || "") && !track.forced &&
+                (!/sign|song|надпис|форс|forced/.test(title) || /full|dialog|полн|диалог/.test(title));
         });
         // A file next to the video was put there on purpose, and it is read at once: the track of the same language
         // inside the video (often the reason for that file) is not needed.
         tracks = tracks.filter(function (track) {
-            return track.external || !tracks.some(function (other) { return other.external && shortLanguage(other.lang) === shortLanguage(track.lang); });
+            return track.external || !tracks.some(function (other) { return other.external && trackLanguage(other) === trackLanguage(track); });
         });
         return tracks.map(function (track, index) { return [rank(track), index, track]; })
             .sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }).map(function (item) { return item[2]; }).slice(0, 4);
@@ -272,17 +279,25 @@
         var payload = { path: source.path, track: source.track, references: [] };
         referenceTracks().forEach(function (track) {
             var from = trackSource(track);
-            if (from) payload.references.push({ path: from.path, track: from.track, lang: shortLanguage(track.lang), name: niceName(track) });
+            if (from) payload.references.push({ path: from.path, track: from.track, lang: trackLanguage(track), name: niceName(track) });
         });
-        var opened = JSON.stringify(payload);
-        story.opened = opened;
-        request("/context/open", payload, function (result) {
-            if (!result || !result.ok || story.opened !== opened) return;
-            story.key = result.key;
-            cache = {}; cacheKeys = [];
-            applyTranslationSource(false);
-            if (japanese(current)) { waiting = {}; askLine(""); }
-        });
+        var mine = story, attempts = 0;
+        mine.opened = true;
+        var send = function () {
+            request("/context/open", payload, function (result) {
+                if (story !== mine) return;
+                if (!result || !result.ok) {
+                    // The service is still starting. Without another try the whole film would go without people's translations.
+                    if (++attempts < 15) setTimeout(function () { if (story === mine) send(); }, 2000);
+                    return;
+                }
+                story.key = result.key;
+                cache = {}; cacheKeys = [];
+                applyTranslationSource(false);
+                if (japanese(current)) { waiting = {}; askLine(""); }
+            });
+        };
+        send();
     }
     function storyStatus() {
         var r = ru(), status = story.status;
@@ -362,18 +377,30 @@
     function translationShown() {
         return translationSource() !== "off" && (translationAlways || revealedFor === current);
     }
-    // { text, by }: by = whose translation it is; pending = the model is still working on it.
-    function translation() {
-        if (!translationShown()) return null;
-        var r = ru();
+    // What people have made of this line, null when they have not.
+    function humanTranslation() {
         if (secondaryTrack) {
             var shown = (mp.get_property("secondary-sub-text", "") || "").replace(/\s*\n\s*/g, " ").trim();
             return shown ? { text: shown, by: trackName(secondaryTrack) } : null;
         }
-        var human = info && info.human || {}, language = translationLanguage || options["target-lang"];
-        if (translationLanguage !== "model" && human[language]) return { text: human[language].text, by: human[language].name };
+        var human = translationLanguage !== "model" && info && (info.human || {})[translationLanguage || options["target-lang"]];
+        return human ? { text: human.text, by: human.name } : null;
+    }
+    // A track chosen by hand (Alt+V) is shown as it is: where it is silent, so are we.
+    function trackOnly() { return !!secondaryTrack && translationLanguage !== ""; }
+    // Nobody has translated this line, the model has not either, and it is not running.
+    function onlyModelCan() {
+        return !studying && !!info && !info.loading && !trackOnly() && !humanTranslation() && !info.model && !info.ready.line;
+    }
+    // { text, by }: by = whose translation it is; pending = somebody is still working on it.
+    function translation() {
+        if (!translationShown()) return null;
+        var r = ru(), human = humanTranslation();
+        if (human || trackOnly()) return human;
         if (info && info.model) return { text: info.model, by: r ? "машинный перевод" : "machine translation" };
         if (info && info.ready.line) return { text: r ? "Модель не справилась с этой репликой" : "The model could not translate this line", by: "" };
+        // People's translations are about to come: no need to wake the model.
+        if (info && info.loading && translationLanguage !== "model") return { text: r ? "Читаю субтитры…" : "Reading the subtitles…", by: "", pending: true };
         if (failed.line === lineKey()) return { text: r ? "Локальная модель недоступна" : "The local model is unavailable", by: "" };
         if (!info && failed[""] === lineKey()) return { text: r ? "Служба Japanese Tube Tutor не отвечает" : "The Japanese Tube Tutor service does not answer", by: "" };
         if (!studying) return null;
@@ -387,11 +414,15 @@
             return;
         }
         delete failed.line;
-        // Nobody has translated this line: only the model can, and it runs in the study mode.
-        if (!studying && revealedFor !== current && info && !info.model && !(translationLanguage !== "model" && !secondaryTrack &&
-            (info.human || {})[translationLanguage || options["target-lang"]]) && !secondaryTrack) setStudying(true, true);
-        revealedFor = revealedFor === current || translationAlways ? null : current;
-        if (translationAlways && revealedFor === null) {
+        var nothing = onlyModelCan();       // of which "translation of every line" has nothing to show either
+        if (translationAlways ? !nothing : revealedFor === current) revealedFor = wantedFor = null;
+        else {
+            wantedFor = lineKey();
+            if (!translationAlways) revealedFor = current;
+            // Only the model can help, and it runs in the study mode.
+            if (nothing) setStudying(true, true);
+        }
+        if (translationAlways && wantedFor === null) {
             // In "always" mode the key hides the translation again for good.
             translationAlways = false;
             saveState();
@@ -772,8 +803,10 @@
         var title = track.title || "", language = shortLanguage(track.lang), r = ru();
         if (title && !/\.(srt|ass|ssa|vtt|sub)$/i.test(title) && title.toLowerCase() !== language) return title;
         var names = r ? { ru: "русские субтитры", en: "английские субтитры" } : { ru: "Russian subtitles", en: "English subtitles" };
-        return names[language] || (r ? "субтитры " : "subtitles ") + language.toUpperCase();
+        return names[language] || (r ? "субтитры " : "subtitles ") + (language ? language.toUpperCase() : "#" + track.id);
     }
+    // Two letters, or the number of a track that does not say its language.
+    function trackLanguage(track) { return shortLanguage(track.lang) || "#" + track.id; }
     function trackName(track) {
         return (track.lang ? track.lang.toUpperCase() + " " : "") + (track.title || track["external-filename"] || "#" + track.id);
     }
@@ -792,9 +825,11 @@
     }
     function applyTranslationSource(announce) {
         secondaryTrack = null;
-        if (translationLanguage && translationLanguage !== "off" && translationLanguage !== "model" && !story.key) {
+        // "The best there is" of a stream is its own track in my language; of a file the bridge knows it.
+        var wanted = translationLanguage || (localPath() ? "" : options["target-lang"]);
+        if (wanted && wanted !== "off" && wanted !== "model" && !story.key) {
             translationTracks().forEach(function (track) {
-                if (!secondaryTrack && (shortLanguage(track.lang) || "#" + track.id) === translationLanguage) secondaryTrack = track;
+                if (!secondaryTrack && trackLanguage(track) === wanted) secondaryTrack = track;
             });
         }
         if (secondaryTrack) {
@@ -808,7 +843,7 @@
     function cycleTranslationSource() {
         var keys = [""], add = function (key) { if (key && key !== options["target-lang"] && keys.indexOf(key) < 0) keys.push(key); };
         if (story.key && story.tracks) story.tracks.forEach(function (track) { add(track.lang); });
-        else if (!story.key) translationTracks().forEach(function (track) { add(shortLanguage(track.lang) || "#" + track.id); });
+        else if (!story.key) translationTracks().forEach(function (track) { add(trackLanguage(track)); });
         keys.push("model", "off");
         translationLanguage = keys[(keys.indexOf(translationLanguage) + 1) % keys.length];
         applyTranslationSource(true);
@@ -865,6 +900,7 @@
             }
             mp.set_property_number("sub-delay", 0);
             mp.commandv("sub-reload");
+            openStory();    // the lines have other times now: people's translations are laid on them anew
             if (data.restored) { say("Original subtitles restored", "Исходные субтитры возвращены", 4); return; }
             var shift = data.shift === null || data.shift === undefined ? "" : (data.shift > 0 ? "+" : "") + data.shift.toFixed(1) + (ru() ? " с" : " s");
             var reference = data.reference === "audio" ? (ru() ? "по звуку" : "to the audio") : (ru() ? "по дорожке " : "to track ") + data.reference;
@@ -1031,6 +1067,7 @@
         card = null;
         info = null;
         failed = {};
+        applyTranslationSource(false);
         if (japanese(current)) subtitleChanged("sub-text", current);
         shareState();
         saveState();
@@ -1040,6 +1077,7 @@
     mp.register_event("file-loaded", function () {
         current = ""; info = null; selected = null; card = null; serial += 1; pausedFor = ""; shownLines = []; failed = {}; cache = {}; cacheKeys = [];
         story = { key: "", status: null }; breakdownFor = null; view.remove();
+        if (translationLanguage.charAt(0) === "#") translationLanguage = "";
         shareState();
         applyTranslationSource(false);
         mp.command_native_async({ name: "subprocess", args: ["systemctl", "--user", "start", "japanese-tube-tutor-bridge.service"],
